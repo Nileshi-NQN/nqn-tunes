@@ -124,11 +124,11 @@ function tabelle(reihe, mitNummern, sternText) {
   return { g, W };
 }
 
-function grifftabelleSVG(gedreht) {
+function grifftabelleSVG() {
   const oben = tabelle(BAMBUSAX.tief, true);
   const unten = tabelle(BAMBUSAX.hoch, false);
   const W = Math.max(oben.W, unten.W), lueck = 26;
-  // Block mit beiden Tabellen + Hinweisen, in Lese-Richtung
+  // Beide Tabellen in Lese-Richtung (Töne nebeneinander, Daumenloch oben)
   const block = svg("g");
   block.append(oben.g);
   unten.g.setAttribute("transform", `translate(0 ${BX.h + lueck})`);
@@ -140,42 +140,28 @@ function grifftabelleSVG(gedreht) {
     "<< - - - - - - zweites Register durch Überblasen - - - - - - >>"));
   ["* Rechter kleiner Finger wird nur benutzt um das", "Instrument zu halten wenn die anderen Löcher der", "rechten Hand offen sind."]
     .forEach((t, i) => block.append(svg("text", { x: i ? 12 : 0, y: yU + 50 + i * 19, "font-size": 15, fill: INK }, t)));
-  const bH = yU + 100;
+  const bH = yU + 92;
 
   const font = `"Comic Sans MS", "Comic Neue", "Chalkboard SE", "Comic Sans", cursive, sans-serif`;
-  const rand = 40, titelH = 120, fussH = 80;
-  // Wie auf dem Blatt: Tabellenblock 90° gegen den Uhrzeigersinn gedreht
-  const innenW = gedreht ? W : bH, innenH = gedreht ? bH : W;
-  const PW = innenW + 2 * rand, PH = titelH + innenH + fussH;
-  block.setAttribute("transform", gedreht
-    ? `translate(${rand} ${titelH})`
-    : `translate(${rand} ${titelH + W}) rotate(-90)`);
-
+  const rand = 30;
+  const PW = W + 2 * rand, PH = bH + 2 * rand;
+  block.setAttribute("transform", `translate(${rand} ${rand})`);
   const root = svg("svg", { viewBox: `0 0 ${PW} ${PH}`, class: "griff-svg", role: "img",
     "aria-label": "Grifftabelle für Mini-Sax in C", "font-family": font });
   root.append(svg("rect", { x: 0, y: 0, width: PW, height: PH, fill: "#fbfbf8", rx: 6 }));
-  root.append(svg("text", { x: rand + 10, y: 58, "font-size": 34, "font-weight": 700, fill: INK }, "GRIFFTABELLE für"));
-  root.append(svg("text", { x: rand + 10, y: 100, "font-size": 34, "font-weight": 700, fill: INK }, "Mini-Sax,  in C"));
   root.append(block);
-  root.append(svg("text", { x: PW / 2, y: PH - 30, "text-anchor": "middle", "font-size": 30, fill: INK }, "www.bamboosaxophone.com"));
   return root;
 }
 
 /* ---------- Tab-Inhalt ---------- */
 
 function renderBambusax() {
-  const s = renderBambusax;
-  if (s.gedreht === undefined) s.gedreht = localStorage.getItem("nqn-bambusax-gedreht") === "1";
-  const blatt = el("div", { class: "griff-blatt" });
-  const zeichne = () => blatt.replaceChildren(grifftabelleSVG(s.gedreht));
-  const seg = (txt, wert) => el("button", { class: "seg" + (s.gedreht === wert ? " active" : ""),
-    onclick: () => { s.gedreht = wert; localStorage.setItem("nqn-bambusax-gedreht", wert ? "1" : "0"); renderBambusax(); } }, txt);
-  zeichne();
   main().replaceChildren(el("div", { class: "wrap wrap-wide" },
     el("h1", {}, "Bambusax"),
-    el("div", { class: "muted" }, "Grifftabelle für Mini-Sax in C: alle Töne, beide Register."),
-    el("div", { class: "variant-switch" }, seg("Wie auf dem Blatt", false), seg("Zum Lesen gedreht", true)),
-    blatt,
+    el("h2", { class: "griff-titel" }, "Grifftabelle für Mini-Sax, in C"),
+    el("div", { class: "griff-blatt" }, grifftabelleSVG()),
+    el("p", { class: "griff-quelle muted small" }, "Quelle: ",
+      el("a", { href: "https://www.bamboosaxophone.com", target: "_blank", rel: "noopener" }, "www.bamboosaxophone.com")),
     el("h2", {}, "Meine Melodien"),
     el("div", { class: "block-list" }, el("div", { class: "block-item static" },
       el("div", { class: "block-title" }, "Melodien aus dem Melody Maker",
