@@ -827,3 +827,6 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 .bx-anl-teil summary { cursor: pointer; font-weight: 700; font-size: 19px; color: var(--red); }
 .bx-anl-teil p, .bx-anl-teil ul, .bx-anl-teil ol { margin: 10px 0; }
 .bx-anl-teil li { margin: 4px 0; }
+.mm .btn.mm-rec { background: #3a3a3a; color: #ff6b6b; padding: 8px 14px; }
+.mm .btn.mm-rec.on { background: #d1404f; color: #fff; animation: mm-blink 1s infinite; }
+@keyframes mm-blink { 50% { filter: brightness(1.3); } }

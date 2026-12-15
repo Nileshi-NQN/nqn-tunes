@@ -108,9 +108,11 @@
     const c = audio();
     live.set(id, voice(m, c.currentTime));
     held.set(id, m);
+    if (rec) recOn(m, id, c.currentTime);
     drawPianoState();
   }
   function noteOff(id) {
+    if (rec) recOff(id, ac.currentTime);
     const v = live.get(id);
     if (v) { release(v, ac.currentTime); live.delete(id); }
     if (held.delete(id)) drawPianoState();
@@ -127,6 +129,7 @@
 
   /* ---------------- Abspielen ---------------- */
   function startPlay() {
+    if (rec) return;
     stopPlay();
     const c = audio(), sps = 60 / mm.tempo / 4, from = mm.start * barSteps();
     const notes = mm.noten.filter(n => n.s >= from);
@@ -158,6 +161,101 @@
     play = null;
     placeHead(null);
     drawControls();
+  }
+
+  /* ---------------- Live-Aufnahme ---------------- */
+  // Spielen auf Tastatur/Klavier wird im Tempo aufgenommen und auf das Raster
+  // (gewählte Notenlänge, max. Viertel) gesetzt. Vorher wird 1 Takt eingezählt.
+  let rec = null;
+  mm.metronom = localStorage.getItem("nqn-mm-metronom") !== "0";
+
+  function klick(t, betont) {
+    const c = audio(), o = c.createOscillator(), g = c.createGain();
+    o.type = "square"; o.frequency.value = betont ? 1500 : 1000;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(betont ? .14 : .08, t + .002);
+    g.gain.exponentialRampToValueAtTime(.0001, t + .05);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + .06);
+  }
+
+  function startRec() {
+    stopPlay();
+    if (rec) return stopRec();
+    const c = audio(), bs = barSteps(), sps = 60 / mm.tempo / 4;
+    const beat = mm.taktart === "6/8" ? 2 : 4;
+    const start = Math.floor(mm.marke / bs) * bs;
+    const t0 = c.currentTime + .15 + bs * sps; // nach 1 Takt Einzählen
+    undo.push(JSON.stringify(mm.noten));
+    rec = { t0, sps, start, bs, beat, alt: mm.noten, neu: [], offen: new Map(), naechsterKlick: Math.floor(-bs / beat), raf: 0 };
+    mm.sel = null; mm.bereich = null;
+    follow(start);
+    draw();
+    toast(`Aufnahme ab Takt ${start / bs + 1}: 1 Takt einzählen, dann spielen. Stopp mit Leertaste.`, 4000);
+    recTick();
+  }
+
+  const recStep = t => rec.start + (t - rec.t0) / rec.sps;
+
+  function recOn(m, id, t) {
+    if (t < rec.t0 - rec.sps * 2) return; // zu früh im Einzählen
+    rec.offen.set(id, { p: m, t: Math.max(t, rec.t0) });
+  }
+
+  function recOff(id, t) {
+    const o = rec.offen.get(id);
+    if (!o) return;
+    rec.offen.delete(id);
+    const g = snapGrid();
+    const s = rec.start + Math.round((o.t - rec.t0) / rec.sps / g) * g;
+    const d = Math.max(g, Math.round((t - o.t) / rec.sps / g) * g);
+    rec.neu = rec.neu.filter(n => !(n.s === s && n.p === o.p));
+    rec.neu.push({ p: o.p, s, d });
+    zeigeRec();
+  }
+
+  function zeigeRec() {
+    // Alte Noten ab Aufnahmestart werden ersetzt
+    mm.noten = rec.alt.filter(n => n.s < rec.start).concat(rec.neu).sort((a, b) => a.s - b.s || a.p - b.p);
+    drawTimeline();
+  }
+
+  function recTick() {
+    if (!rec) return;
+    if (!ui || !document.body.contains(ui.root)) return stopRec();
+    const c = ac, jetzt = c.currentTime;
+    // Metronom: Schläge bis kurz voraus planen
+    while (true) {
+      const tk = rec.t0 + rec.naechsterKlick * rec.beat * rec.sps;
+      if (tk > jetzt + .12) break;
+      if (tk >= jetzt - .02 && (mm.metronom || rec.naechsterKlick < 0)) klick(tk, (rec.naechsterKlick * rec.beat) % rec.bs === 0);
+      rec.naechsterKlick++;
+    }
+    const step = recStep(jetzt);
+    const bs = barSteps();
+    if (step >= (mm.start + mm.sicht) * bs) { mm.start += mm.sicht; drawTimeline(); drawControls(); }
+    placeHead(step >= rec.start ? step : null);
+    if (ui.rec) ui.rec.textContent = step < rec.start ? `● ${Math.ceil((rec.start - step) / (rec.beat))}…` : "■ Stopp";
+    rec.raf = requestAnimationFrame(recTick);
+  }
+
+  function stopRec() {
+    if (!rec) return;
+    cancelAnimationFrame(rec.raf);
+    const t = ac.currentTime;
+    for (const id of [...rec.offen.keys()]) recOff(id, t);
+    const ende = rec.neu.reduce((a, n) => Math.max(a, n.s + n.d), rec.start);
+    const r = rec;
+    rec = null;
+    if (!r.neu.length) {
+      mm.noten = r.alt; undo.pop();
+      toast("Nichts aufgenommen.");
+    } else {
+      // Alte Noten nach dem aufgenommenen Stück bleiben erhalten
+      mm.noten = r.alt.filter(n => n.s < r.start || n.s >= ende).concat(r.neu).sort((a, b) => a.s - b.s || a.p - b.p);
+      mm.marke = ende; mm.dirty = true; saveDraft();
+      toast(`${r.neu.length} Noten aufgenommen. Strg+Z macht es rückgängig.`);
+    }
+    placeHead(null);
+    draw();
   }
 
   /* ---------------- Noten bearbeiten ---------------- */
@@ -497,6 +595,9 @@
       el("button", { class: "mm-len", "data-st": st, title: `${lab} (Taste ${i + 1})`, onclick: () => { mm.laenge = st; drawControls(); } }, lab)));
     ui.write = el("button", { class: "mm-toggle", title: "Direkt schreiben: jede gespielte Taste wird an der grünen Marke eingefügt",
       onclick: () => { mm.schreiben = !mm.schreiben; drawControls(); } }, "Direkt schreiben");
+    ui.rec = el("button", { class: "btn mm-rec", title: "Live aufnehmen ab dem Takt mit der grünen Marke (R)", onclick: () => (rec ? stopRec() : startRec()) }, "● Aufnehmen");
+    ui.metro = el("button", { class: "mm-toggle" + (mm.metronom ? " on" : ""), title: "Metronom während der Aufnahme",
+      onclick: () => { mm.metronom = !mm.metronom; localStorage.setItem("nqn-mm-metronom", mm.metronom ? "1" : "0"); ui.metro.classList.toggle("on", mm.metronom); } }, "Metronom");
     ui.play = el("button", { class: "btn mm-blue mm-play", title: "Abspielen ab dem ersten sichtbaren Takt (Leertaste)", onclick: () => (play ? stopPlay() : startPlay()) }, "▶ Abspielen");
     ui.tempo = el("input", { type: "number", class: "mm-num-in", min: 30, max: 260, value: mm.tempo, title: "Tempo (Schläge pro Minute)",
       onchange: e => { mm.tempo = Math.min(260, Math.max(30, +e.target.value || 100)); e.target.value = mm.tempo; mm.dirty = true; saveDraft(); drawControls(); } });
@@ -523,7 +624,7 @@
         el("label", { class: "mm-field" }, "Takt", sel(Object.keys(TAKTARTEN).map(k => [k, k]), mm.taktart, v => { mm.taktart = v; mm.dirty = true; saveDraft(); draw(); }, "Taktart")),
         el("label", { class: "mm-field" }, "Tempo", ui.tempo),
         el("label", { class: "mm-field" }, "Anzeigen", sel([[1, "1 Takt"], [2, "2 Takte"], [4, "4 Takte"], [8, "8 Takte"]], mm.sicht, v => { mm.sicht = +v; draw(); }, "Wie viele Takte auf einmal")),
-        ui.lens, ui.write, ui.play),
+        ui.lens, ui.write, ui.metro, ui.rec, ui.play),
       el("div", { class: "mm-nav" },
         arrow("◀", -1, "Einen Takt zurück (Pfeil links)"), ui.range, arrow("▶", 1, "Einen Takt weiter (Pfeil rechts)"),
         el("span", { class: "mm-spacer" }), ui.dup, ui.del),
@@ -538,7 +639,7 @@
       ui.piano,
       el("p", { class: "muted small mm-help" },
         "Klavier: Tasten ", el("b", {}, KEYS.map(k => LABEL[k]).join(" ")),
-        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · 1–5 Notenlänge · Entf löschen · Bereich ziehen + Strg+D duplizieren · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
+        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · R aufnehmen · 1–5 Notenlänge · Entf löschen · Bereich ziehen + Strg+D duplizieren · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
     main().replaceChildren(ui.root);
     drawPiano();
     draw();
@@ -616,6 +717,8 @@
     for (const b of ui.lens.children) b.classList.toggle("on", +b.dataset.st === mm.laenge);
     ui.write.classList.toggle("on", mm.schreiben);
     ui.play.textContent = play ? "■ Stopp" : "▶ Abspielen";
+    if (!rec) ui.rec.textContent = "● Aufnehmen";
+    ui.rec.classList.toggle("on", !!rec);
     ui.oct.textContent = `Oktave ${mm.oktave}`;
     ui.key.textContent = mm.noten.length ? "Tonart: " + tonart(mm.noten) : "";
     ui.del.style.visibility = ui.dup.style.visibility = mm.sel || mm.bereich ? "visible" : "hidden";
@@ -747,7 +850,7 @@
       pressed.set(e.code, m);
       noteOn(m, e.code);
       setLast(m);
-      if (mm.schreiben) addNote(m, mm.marke);
+      if (mm.schreiben && !rec) addNote(m, mm.marke);
       return;
     }
     const digit = /^Digit([1-5])$/.exec(e.code) || /^Numpad([1-5])$/.exec(e.code);
@@ -757,9 +860,10 @@
       case "ArrowRight": e.preventDefault(); nav(1); break;
       case "ArrowUp": e.preventDefault(); octave(1); break;
       case "ArrowDown": e.preventDefault(); octave(-1); break;
-      case "Space": e.preventDefault(); if (!e.repeat) (play ? stopPlay() : startPlay()); break;
+      case "Space": e.preventDefault(); if (!e.repeat) (rec ? stopRec() : play ? stopPlay() : startPlay()); break;
+      case "KeyR": if (!e.repeat) (rec ? stopRec() : startRec()); break;
       case "Delete": case "Backspace": e.preventDefault(); mm.bereich ? bereichLoeschen() : backspace(); break;
-      case "Escape": mm.sel = null; mm.bereich = null; draw(); break;
+      case "Escape": if (rec) { stopRec(); break; } mm.sel = null; mm.bereich = null; draw(); break;
     }
   });
   document.addEventListener("keyup", e => {
