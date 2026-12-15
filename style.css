@@ -682,7 +682,7 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 
 /* ---------- Tab-Farben: Instrumente blau, Melody Maker grün ---------- */
 .side-btn.side-instr { background: var(--blue); }
-.side-btn.side-melody { background: #3f9a6b; }
+.side-btn.side-melody { background: var(--red); }
 
 /* ---------- Bambusax: Grifftabelle ---------- */
 .wrap-wide { max-width: 1100px; }
@@ -795,3 +795,11 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 .bx-takt { flex-shrink: 0; width: 2px; background: #666; margin: 0 8px; position: relative; font-size: 11px; color: var(--muted); }
 .bx-takt > span { position: absolute; top: -16px; left: 4px; }
 .bx-takt.first { background: transparent; margin: 0 4px 0 0; }
+/* Melodie füllt den Bildschirm, Grifftabelle erst weiter unten */
+.bx-oben { min-height: calc(100vh - 96px); display: flex; flex-direction: column; margin-bottom: 40px; }
+.bx-oben .bx-panel { flex: 1; display: flex; flex-direction: column; }
+.bx-oben .bx-strip { flex: 1; display: flex; align-items: center; }
+.bx-oben .bx-leer { align-self: center; }
+.bx-runter { text-align: center; margin-top: 10px; }
+.bx-panel.bx-fs { position: fixed; inset: 0; z-index: 400; margin: 0; border-radius: 0; background: var(--bg); padding: 16px 20px; }
+.bx-panel.bx-fs .bx-track { zoom: 1.35; }

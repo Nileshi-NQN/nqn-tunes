@@ -32,23 +32,23 @@ function toast(msg, ms = 3500) {
 /* ---------------- Bereiche (Tabs links) ---------------- */
 
 const SECTIONS = [
-  { id: "noten", kuerzel: "NOTEN", titel: "Meine Noten",
+  { id: "noten", versteckt: true, kuerzel: "NOTEN", titel: "Meine Noten",
     text: "Hier sammelst du deine Noten (PDF, Fotos) an einem Ort.",
     geplant: [["Noten hochladen", "PDF oder Foto"], ["Ordnen", "nach Stück, Instrument, Stil"], ["Suchen und anschauen", "auch auf dem Handy"]] },
-  { id: "transp", kuerzel: "TRANSP", titel: "Transponieren",
+  { id: "transp", versteckt: true, kuerzel: "TRANSP", titel: "Transponieren",
     text: "Akkorde und Melodien in eine andere Tonart setzen.",
     geplant: [["Akkorde transponieren", "z.B. von C nach D"], ["Instrument wählen", "Bb, Eb, F, C"], ["Capo-Rechner", "für Gitarre"]] },
-  { id: "theorie", kuerzel: "THEORIE", titel: "Theorie üben",
+  { id: "theorie", versteckt: true, kuerzel: "THEORIE", titel: "Theorie üben",
     text: "Musiktheorie spielerisch trainieren.",
     geplant: [["Noten lesen", "Violin- und Bassschlüssel"], ["Intervalle", "hören und benennen"], ["Tonleitern und Akkorde", "Dur, Moll und mehr"]] },
-  /* Instrumente: art "instrument" = eigene Tab-Farbe (side-instr). Melody Maker: art "melody" (side-melody). */
+  /* versteckt: true = Tab vorerst ausgeblendet. Instrumente: art "instrument" (blau). Melody Maker: art "melody" (orange, zuoberst). */
   { id: "bambusax", kuerzel: "BAMBUSAX", titel: "Bambusax", art: "instrument", render: () => renderBambusax() },
 ];
 
 const state = { active: null };
 
 function renderSidebar() {
-  document.getElementById("subject-list").replaceChildren(...SECTIONS.map(s =>
+  document.getElementById("subject-list").replaceChildren(...SECTIONS.filter(s => !s.versteckt).map(s =>
     el("button", {
       class: "side-btn" + (s.art ? " side-" + ({ instrument: "instr", melody: "melody" }[s.art] || s.art) : "") + (state.active === s ? " active" : ""),
       title: s.titel,
@@ -120,10 +120,8 @@ function renderHome() {
       el("div", { class: "greet" }, el("h1", {}, nqnGreeting()), el("p", { class: "muted" }, "Willkommen bei NQN-Tunes")),
       el("p", { class: "muted" }, "Wähle links einen Bereich."),
       el("div", { class: "btn-row" },
-        el("button", { class: "btn", onclick: open("noten") }, "Meine Noten"),
-        el("button", { class: "btn secondary", onclick: open("transp") }, "Transponieren")),
-      el("div", { class: "btn-row" },
-        el("button", { class: "btn secondary", onclick: open("theorie") }, "Theorie üben")))),
+        el("button", { class: "btn", onclick: open("melody") }, "Melody Maker"),
+        el("button", { class: "btn secondary", onclick: open("bambusax") }, "Bambusax")))),
     el("div", { class: "home-cover" }, cover)));
 }
 

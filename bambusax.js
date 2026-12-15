@@ -203,28 +203,32 @@ function melodiePanel() {
   const playBtn = el("button", { class: "btn bx-play", onclick: () => (bx.scroll ? stopScroll() : startScroll()) }, "▶ Autoscroll");
   const speed = el("input", { type: "range", min: 10, max: 300, step: 5, value: bxSpeed(), class: "bx-range", title: "Scroll-Geschwindigkeit",
     oninput: e => { localStorage.setItem(BX_SPEED_KEY, e.target.value); speedVal.textContent = e.target.value; } });
+  const fsBtn = el("button", { class: "btn secondary bx-small", title: "Vollbild (Esc beendet)", onclick: () => melodieVollbild() }, "⛶ Vollbild");
   const panel = el("div", { class: "bx-panel" },
     el("div", { class: "bx-bar" },
       el("label", { class: "mm-field" }, "Melodie", sel),
       el("span", { class: "mm-spacer" }),
       el("button", { class: "btn secondary bx-small", title: "Zum Anfang", onclick: () => { stopScroll(); strip.scrollLeft = 0; } }, "⏮"),
       playBtn,
-      el("label", { class: "mm-field" }, "Tempo", speed, speedVal)),
+      el("label", { class: "mm-field" }, "Tempo", speed, speedVal),
+      fsBtn),
     strip);
-  bx.ui = { sel, strip, playBtn, panel };
+  bx.ui = { sel, strip, playBtn, panel, fsBtn };
 
   const ladeListe = async () => {
+    const vorlagen = (window.nqnMelodien && window.nqnMelodien.vorlagen) || [];
+    let eigene = [], fehler = false;
     try {
       if (!window.nqnMelodien || !window.nqnDb) throw new Error("Keine Verbindung");
-      bx.liste = await window.nqnMelodien.liste();
-    } catch (e) {
-      sel.replaceChildren(el("option", { value: "" }, "Melodien konnten nicht geladen werden"));
-      return;
-    }
+      eigene = await window.nqnMelodien.liste();
+    } catch (e) { fehler = true; }
     if (!bx.ui || bx.ui.sel !== sel) return;
+    bx.liste = [...eigene, ...vorlagen];
     const gemerkt = localStorage.getItem(BX_MEL_KEY) || "";
-    sel.replaceChildren(el("option", { value: "" }, bx.liste.length ? "– Melodie wählen –" : "Noch keine Melodien gespeichert"),
-      ...bx.liste.map(m => el("option", { value: m.id, selected: m.id === gemerkt }, m.titel)));
+    const opt = m => el("option", { value: m.id, selected: m.id === gemerkt }, m.titel);
+    sel.replaceChildren(el("option", { value: "" }, "– Melodie wählen –"),
+      el("optgroup", { label: fehler ? "Meine Melodien (nicht geladen)" : eigene.length ? "Meine Melodien" : "Meine Melodien (noch keine)" }, eigene.map(opt)),
+      el("optgroup", { label: "Vorlagen" }, vorlagen.map(opt)));
     if (gemerkt && bx.liste.some(m => m.id === gemerkt)) waehle(gemerkt);
   };
   ladeListe();
@@ -319,6 +323,27 @@ function stopScroll() {
   if (bx.ui) bx.ui.playBtn.textContent = "▶ Autoscroll";
 }
 
+/* Vollbild für die Melodie */
+function melodieVollbild() {
+  const panel = bx.ui && bx.ui.panel;
+  if (!panel) return;
+  const an = !panel.classList.contains("bx-fs");
+  const setze = on => {
+    panel.classList.toggle("bx-fs", on);
+    bx.ui.fsBtn.textContent = on ? "✕ Vollbild beenden" : "⛶ Vollbild";
+  };
+  if (!an) {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    return setze(false);
+  }
+  setze(true);
+  const raus = () => { if (!document.fullscreenElement) { setze(false); document.removeEventListener("fullscreenchange", raus); } };
+  if (panel.requestFullscreen) panel.requestFullscreen().then(() => document.addEventListener("fullscreenchange", raus)).catch(() => {});
+}
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && bx.ui && bx.ui.panel.classList.contains("bx-fs") && !document.fullscreenElement) melodieVollbild();
+});
+
 /* Doppelklick: Grifftabelle bildschirmfüllend */
 function vollbild() {
   const box = el("div", { class: "bx-full", title: "Klicken oder Esc zum Schliessen" }, grifftabelleSVG());
@@ -341,8 +366,10 @@ function vollbild() {
 function renderBambusax() {
   stopScroll();
   main().replaceChildren(el("div", { class: "wrap wrap-wide" },
-    el("h1", {}, "Bambusax"),
-    melodiePanel(),
+    el("div", { class: "bx-oben" },
+      el("h1", {}, "Bambusax"),
+      melodiePanel(),
+      el("div", { class: "bx-runter muted small" }, "↓ Grifftabelle weiter unten")),
     el("h2", { class: "griff-titel" }, "Grifftabelle für Mini-Sax, in C"),
     el("div", { class: "griff-blatt", title: "Doppelklick: ganze Tabelle auf den Bildschirm", ondblclick: vollbild }, grifftabelleSVG()),
     el("p", { class: "griff-quelle muted small" }, "Doppelklick auf die Tabelle zeigt sie bildschirmfüllend · Quelle: ",

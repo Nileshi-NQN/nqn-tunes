@@ -321,8 +321,8 @@
   function load(row) {
     stopPlay();
     Object.assign(mm, {
-      id: row.id, titel: row.titel || "", taktart: TAKTARTEN[row.taktart] ? row.taktart : "4/4", tempo: row.tempo || 100,
-      noten: Array.isArray(row.noten) ? row.noten : [], start: 0, marke: 0, sel: null, dirty: false,
+      id: row.vorlage ? null : row.id, titel: row.titel || "", taktart: TAKTARTEN[row.taktart] ? row.taktart : "4/4", tempo: row.tempo || 100,
+      noten: Array.isArray(row.noten) ? JSON.parse(JSON.stringify(row.noten)) : [], start: 0, marke: 0, sel: null, dirty: false,
     });
     const ps = mm.noten.map(n => n.p);
     if (ps.length) mm.oktave = Math.min(6, Math.max(1, Math.floor(Math.min(...ps) / 12) - 1));
@@ -336,15 +336,23 @@
     undo = []; saveDraft(); renderMelody();
   }
 
+  function frage(r) {
+    return !(mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?"));
+  }
+
   async function openList() {
     const db = window.nqnDb;
-    if (!db) return toast("Keine Verbindung zu Supabase.");
     const list = el("div", { class: "mm-list" }, el("p", { class: "muted" }, "Lade …"));
     const modal = el("div", { class: "fc-modal", onclick: e => { if (e.target === modal) modal.remove(); } },
       el("div", { class: "fc-modal-box" },
         el("h2", { style: "margin-top:0" }, "Meine Melodien"), list,
+        el("h2", {}, "Vorlagen"),
+        el("div", { class: "mm-list" }, VORLAGEN.map(r => el("div", { class: "block-item", onclick: () => { if (frage(r)) { modal.remove(); load(r); } } },
+          el("div", { class: "block-num" }, "♪"),
+          el("div", { class: "block-title" }, r.titel, el("div", { class: "muted small" }, `${r.takte} Takte · ${r.taktart} · ${r.tempo} BPM · Speichern legt eine eigene Kopie an`))))),
         el("div", { class: "btn-row" }, el("button", { class: "btn secondary", onclick: () => modal.remove() }, "Schliessen"))));
     document.body.append(modal);
+    if (!db) return list.replaceChildren(el("p", { class: "login-err" }, "Keine Verbindung zu Supabase."));
     const { data, error } = await db.from("melodien").select("id,titel,taktart,tempo,takte,noten,geaendert_am").order("geaendert_am", { ascending: false });
     if (error) return list.replaceChildren(el("p", { class: "login-err" }, dbErr(error)));
     if (!data.length) return list.replaceChildren(el("p", { class: "muted" }, "Noch keine Melodien gespeichert."));
@@ -359,10 +367,7 @@
         item.remove();
         toast("Gelöscht: " + r.titel);
       });
-      const item = el("div", { class: "block-item", onclick: () => {
-        if (mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?")) return;
-        modal.remove(); load(r);
-      } },
+      const item = el("div", { class: "block-item", onclick: () => { if (frage(r)) { modal.remove(); load(r); } } },
         el("div", { class: "block-num mm-num" }, "♪"),
         el("div", { class: "block-title" }, r.titel,
           el("div", { class: "muted small" }, `${r.takte || "?"} Takte · ${r.taktart} · ${r.tempo} BPM · ${new Date(r.geaendert_am).toLocaleDateString("de-CH")}`)),
@@ -371,6 +376,34 @@
     }));
   }
 
+  /* ---------------- Vorlagen (fest eingebaut) ---------------- */
+  // Schreibweise: [Tonhöhe, Dauer in 16teln]; Tonhöhe 0 = Pause
+  const T = { C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, B4: 70, H4: 71, C5: 72, D5: 74 };
+  function folge(liste) {
+    let s = 0; const noten = [];
+    for (const [p, d] of liste) { if (p) noten.push({ p, s, d }); s += d; }
+    return noten;
+  }
+  const q = p => [p, 4], h = p => [p, 8], w = p => [p, 16], e = p => [p, 2];
+  const { C4, D4, E4, F4, G4, A4, B4, H4, C5, D5 } = T;
+  const VORLAGEN = [
+    { titel: "C-Dur-Tonleiter", tempo: 90, folge: [C4, D4, E4, F4, G4, A4, H4, C5, H4, A4, G4, F4, E4, D4].map(q).concat([h(C4)]) },
+    { titel: "Alle meine Entchen", tempo: 100, folge: [q(C4), q(D4), q(E4), q(F4), h(G4), h(G4), q(A4), q(A4), q(A4), q(A4), w(G4),
+      q(A4), q(A4), q(A4), q(A4), w(G4), q(F4), q(F4), q(F4), q(F4), h(E4), h(E4), q(D4), q(D4), q(D4), q(D4), w(C4)] },
+    { titel: "Hänschen klein", tempo: 110, folge: [q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(D4), q(E4), q(F4), q(G4), q(G4), h(G4),
+      q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(E4), q(G4), q(G4), w(C4),
+      q(D4), q(D4), q(D4), q(D4), q(D4), q(E4), h(F4), q(E4), q(E4), q(E4), q(E4), q(E4), q(F4), h(G4),
+      q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(E4), q(G4), q(G4), w(C4)] },
+    { titel: "Bruder Jakob (in F)", tempo: 100, folge: [q(F4), q(G4), q(A4), q(F4), q(F4), q(G4), q(A4), q(F4), q(A4), q(B4), h(C5), q(A4), q(B4), h(C5),
+      e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), q(F4), q(C4), h(F4), q(F4), q(C4), h(F4)] },
+    { titel: "Ode an die Freude", tempo: 100, folge: [q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [E4, 6], e(D4), h(D4),
+      q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [D4, 6], e(C4), h(C4)] },
+  ].map((v, i) => {
+    const noten = folge(v.folge);
+    const end = noten.reduce((a, n) => Math.max(a, n.s + n.d), 0);
+    return { id: "vorlage-" + i, vorlage: true, titel: v.titel, taktart: "4/4", tempo: v.tempo, takte: Math.ceil(end / 16), noten };
+  });
+
   /* Für die Instrumenten-Tabs: Melodien auflisten und laden */
   window.nqnMelodien = {
     async liste() {
@@ -378,7 +411,10 @@
       if (error) throw error;
       return data;
     },
+    vorlagen: VORLAGEN,
     async laden(id) {
+      const v = VORLAGEN.find(x => x.id === id);
+      if (v) return JSON.parse(JSON.stringify(v));
       const { data, error } = await window.nqnDb.from("melodien").select("*").eq("id", id).single();
       if (error) throw error;
       return data;
@@ -610,6 +646,6 @@
   window.addEventListener("blur", () => { pressed.clear(); allOff(); });
 
   /* ---------------- Als Tab anmelden ---------------- */
-  SECTIONS.push({ id: "melody", kuerzel: "MELODY", titel: "Melody Maker", art: "melody", render: renderMelody });
+  SECTIONS.unshift({ id: "melody", kuerzel: "MELODY", titel: "Melody Maker", art: "melody", render: renderMelody });
   if (typeof render === "function" && window.nqnUser) render();
 })();
