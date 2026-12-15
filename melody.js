@@ -348,6 +348,60 @@
   }
 
   /* Note auf der Timeline verschieben oder (am rechten Rand) verlängern */
+  /* Markierte Gruppe (Bereich) verschieben: Maus oder Pfeiltasten */
+  function gruppeOk(noten, ds, dp) {
+    return noten.every(n => n.s + ds >= 0 && n.p + dp >= 21 && n.p + dp <= 108) && mm.bereich.a + ds >= 0;
+  }
+
+  function gruppeSchieben(ds, dp) {
+    const noten = imBereich();
+    if (!noten.length) return toast("Im Bereich sind keine Noten.");
+    if (!gruppeOk(noten, ds, dp)) return;
+    change(() => {
+      for (const n of noten) { n.s += ds; n.p += dp; }
+      mm.bereich = { a: mm.bereich.a + ds, b: mm.bereich.b + ds };
+      mm.noten.sort((a, b) => a.s - b.s || a.p - b.p);
+      follow(ds < 0 ? mm.bereich.a : Math.max(mm.bereich.a, mm.bereich.b - 1));
+    });
+    if (dp) { noteOn(noten[0].p, "grp"); setTimeout(() => noteOff("grp"), 180); }
+  }
+
+  function dragGruppe(ev, griff) {
+    ev.preventDefault(); ev.stopPropagation();
+    const noten = imBereich(), orig = noten.map(n => ({ s: n.s, p: n.p })), b0 = { ...mm.bereich };
+    const before = JSON.stringify(mm.noten);
+    const sx = ev.clientX, sy = ev.clientY, g = snapGrid();
+    const stepPx = ui.grid.getBoundingClientRect().width / (mm.sicht * barSteps());
+    let lastP = griff.p, ds = 0, dp = 0;
+    noteOn(griff.p, "ptr");
+    const move = e => {
+      let nds = Math.round((e.clientX - sx) / stepPx / g) * g, ndp = -Math.round((e.clientY - sy) / ROWH);
+      const test = orig.map(o => ({ s: o.s, p: o.p }));
+      if (!test.every(o => o.s + nds >= 0) || b0.a + nds < 0) nds = ds;
+      if (!test.every(o => o.p + ndp >= 21 && o.p + ndp <= 108)) ndp = dp;
+      ds = nds; dp = ndp;
+      noten.forEach((n, i) => { n.s = orig[i].s + ds; n.p = orig[i].p + dp; });
+      mm.bereich = { a: b0.a + ds, b: b0.b + ds };
+      if (griff.p !== lastP) { lastP = griff.p; noteOn(griff.p, "ptr"); }
+      drawTimeline();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      noteOff("ptr");
+      if (ds || dp) {
+        undo.push(before);
+        mm.noten.sort((a, b) => a.s - b.s || a.p - b.p);
+        mm.dirty = true; saveDraft();
+      }
+      draw();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
   function dragNote(ev, n, noteEl) {
     ev.preventDefault(); ev.stopPropagation();
     mm.sel = n;
@@ -640,7 +694,7 @@
       ui.piano,
       el("p", { class: "muted small mm-help" },
         "Klavier: Tasten ", el("b", {}, KEYS.map(k => LABEL[k]).join(" ")),
-        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · R aufnehmen · 1–5 Notenlänge · Entf löschen · Bereich ziehen + Strg+D duplizieren · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
+        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · R aufnehmen · 1–5 Notenlänge · Entf löschen · Bereich ziehen, dann Noten ziehen oder Pfeile = verschieben, Strg+D duplizieren · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
     main().replaceChildren(ui.root);
     drawPiano();
     draw();
@@ -671,7 +725,7 @@
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (!ziehen) { mm.marke = h.step; mm.sel = null; mm.bereich = null; draw(); }
-      else if (mm.bereich) toast("Bereich gewählt: Strg+D dupliziert, Entf löscht.", 2500);
+      else if (mm.bereich) toast("Bereich gewählt: Noten ziehen oder Pfeiltasten verschieben, Strg+D dupliziert, Entf löscht, Esc hebt auf.", 4000);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -760,7 +814,10 @@
       const ne = el("div", { class: "mm-note" + (n === mm.sel ? " sel" : ""), title: `${noteName(n.p)} – ${durName(n.d)}`,
         style: `left:${pct(n.s)};width:calc(${n.d / vis * 100}% - 2px);top:${(hi - n.p) * ROWH + 1}px` }, noteName(n.p));
       ne.__n = n;
-      ne.addEventListener("pointerdown", e => { mm.bereich = null; dragNote(e, n, ne); });
+      ne.addEventListener("pointerdown", e => {
+        if (mm.bereich && imBereich().includes(n)) return dragGruppe(e, n);
+        mm.bereich = null; dragNote(e, n, ne);
+      });
       ne.addEventListener("dblclick", e => { e.stopPropagation(); removeNote(n); });
       parts.push(ne);
     }
@@ -857,10 +914,11 @@
     const digit = /^Digit([1-5])$/.exec(e.code) || /^Numpad([1-5])$/.exec(e.code);
     if (digit) { mm.laenge = LENGTHS[+digit[1] - 1][0]; drawControls(); return; }
     switch (e.code) {
-      case "ArrowLeft": e.preventDefault(); nav(-1); break;
-      case "ArrowRight": e.preventDefault(); nav(1); break;
-      case "ArrowUp": e.preventDefault(); octave(1); break;
-      case "ArrowDown": e.preventDefault(); octave(-1); break;
+      // Mit markiertem Bereich verschieben die Pfeile die Noten (Shift = Oktave/Takt)
+      case "ArrowLeft": e.preventDefault(); mm.bereich ? gruppeSchieben(-(e.shiftKey ? barSteps() : snapGrid()), 0) : nav(-1); break;
+      case "ArrowRight": e.preventDefault(); mm.bereich ? gruppeSchieben(e.shiftKey ? barSteps() : snapGrid(), 0) : nav(1); break;
+      case "ArrowUp": e.preventDefault(); mm.bereich ? gruppeSchieben(0, e.shiftKey ? 12 : 1) : octave(1); break;
+      case "ArrowDown": e.preventDefault(); mm.bereich ? gruppeSchieben(0, e.shiftKey ? -12 : -1) : octave(-1); break;
       case "Space": e.preventDefault(); if (!e.repeat) (rec ? stopRec() : play ? stopPlay() : startPlay()); break;
       case "KeyR": if (!e.repeat) (rec ? stopRec() : startRec()); break;
       case "Delete": case "Backspace": e.preventDefault(); mm.bereich ? bereichLoeschen() : backspace(); break;
