@@ -24,3 +24,10 @@ Links die Tabs NOTEN, TRANSP, THEORIE, unten Abmelden und das NQN-Logo (Startsei
 ## Status
 
 Login (E-Mail + Passwort) ist eingebaut. Funktionen folgen.
+
+## Melody Maker
+
+Tab "MELODY" (grün): Klavier mit Maus oder Tastatur spielen, Töne auf die Timeline ziehen, als Projekt speichern.
+Einmalig nötig: `supabase/melodien.sql` im Supabase SQL Editor ausführen.
+Andere Tabs holen Melodien mit `await nqnMelodien.liste()` und `await nqnMelodien.laden(id)`.
+Format der Noten: `[{ p: 60, s: 0, d: 4 }]` (p = MIDI-Tonhöhe, 60 = C4; s = Start und d = Dauer in 16teln).

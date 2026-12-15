@@ -1,0 +1,615 @@
+/* NQN-Tunes – Melody Maker
+ * Eingebautes Klavier (Maus, Touch, Computer-Tastatur, mit Ton), Töne per Drag and Drop
+ * auf eine Timeline ziehen, Takte durchblättern, Melodien als Projekt in Supabase speichern.
+ *
+ * Datenformat einer Melodie (Tabelle public.melodien, siehe supabase/melodien.sql):
+ *   titel, taktart ("4/4", "3/4", "2/4", "6/8"), tempo (BPM),
+ *   noten: [{ p: MIDI-Tonhöhe (60 = C4), s: Start in 16teln ab Anfang, d: Dauer in 16teln }]
+ * Instrumenten-Tabs holen Melodien über window.nqnMelodien (unten). */
+"use strict";
+(function () {
+  /* ---------------- Musik-Grundlagen ---------------- */
+  const NAMES = ["C", "Cis", "D", "Es", "E", "F", "Fis", "G", "Gis", "A", "B", "H"];
+  const isBlack = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+  const noteName = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+  const LENGTHS = [[16, "Ganze"], [8, "Halbe"], [4, "Viertel"], [2, "Achtel"], [1, "16tel"]];
+  const TAKTARTEN = { "4/4": 16, "3/4": 12, "2/4": 8, "6/8": 12 };
+  // Tasten wie bei einem Klavier: untere Reihe weiss, obere Reihe schwarz (physische Position)
+  const KEYS = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ",
+    "KeyK", "KeyO", "KeyL", "KeyP", "Semicolon", "Quote"];
+  const LABEL = { KeyY: "Z", Semicolon: "Ö", Quote: "Ä" }; // Schweizer Tastatur
+  for (const k of KEYS) if (!LABEL[k]) LABEL[k] = k.slice(3);
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+    navigator.keyboard.getLayoutMap().then(map => {
+      for (const k of KEYS) { const v = map.get(k); if (v) LABEL[k] = v.toUpperCase(); }
+      if (ui) drawPiano();
+    }).catch(() => {});
+  }
+  const ROWH = 14;
+  const DRAFT = "nqn-mm-entwurf";
+
+  /* ---------------- Zustand ---------------- */
+  const mm = {
+    id: null, titel: "", taktart: "4/4", tempo: 100, noten: [],
+    sicht: 4, start: 0, laenge: 4, oktave: 4, marke: 0, schreiben: false, sel: null, dirty: false, letzter: null,
+  };
+  let undo = [];
+  const held = new Map(); // Taste/Zeiger -> Tonhöhe (für Anzeige)
+  let ui = null;
+  let play = null;
+
+  const barSteps = () => TAKTARTEN[mm.taktart] || 16;
+  const base = () => (mm.oktave + 1) * 12;
+  const snapGrid = () => Math.min(mm.laenge, 4);
+  const songEnd = () => mm.noten.reduce((a, n) => Math.max(a, n.s + n.d), 0);
+  const songBars = () => Math.max(1, Math.ceil(songEnd() / barSteps()));
+
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT) || "null");
+    if (d && Array.isArray(d.noten)) Object.assign(mm, { id: d.id || null, titel: d.titel || "", taktart: d.taktart || "4/4", tempo: d.tempo || 100, noten: d.noten, dirty: !!d.dirty });
+  } catch (e) { /* kein Entwurf */ }
+
+  function saveDraft() {
+    try { localStorage.setItem(DRAFT, JSON.stringify({ id: mm.id, titel: mm.titel, taktart: mm.taktart, tempo: mm.tempo, noten: mm.noten, dirty: mm.dirty })); } catch (e) { /* voll */ }
+  }
+
+  function change(fn) {
+    undo.push(JSON.stringify(mm.noten));
+    if (undo.length > 100) undo.shift();
+    fn();
+    mm.dirty = true;
+    saveDraft();
+    draw();
+  }
+
+  function doUndo() {
+    if (!undo.length) return toast("Nichts zum Rückgängig machen.");
+    mm.noten = JSON.parse(undo.pop());
+    mm.sel = null; mm.dirty = true; saveDraft(); draw();
+  }
+
+  /* ---------------- Ton (Web Audio) ---------------- */
+  let ac = null, out = null;
+  function audio() {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      out = ac.createBiquadFilter(); out.type = "lowpass"; out.frequency.value = 3500;
+      const master = ac.createGain(); master.gain.value = .8;
+      out.connect(master).connect(ac.destination);
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+
+  function voice(m, t) {
+    const c = audio(), f = 440 * 2 ** ((m - 69) / 12);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(.32, t + .008);
+    g.gain.exponentialRampToValueAtTime(.12, t + .5);
+    const o1 = c.createOscillator(); o1.type = "triangle"; o1.frequency.value = f;
+    const o2 = c.createOscillator(); o2.type = "sine"; o2.frequency.value = f * 2;
+    const g2 = c.createGain(); g2.gain.value = .18;
+    o1.connect(g); o2.connect(g2).connect(g); g.connect(out);
+    o1.start(t); o2.start(t);
+    return { g, os: [o1, o2] };
+  }
+
+  function release(v, t, tau = .08) {
+    const p = v.g.gain;
+    if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t); else { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); }
+    p.setTargetAtTime(0, t, tau);
+    for (const o of v.os) { try { o.stop(t + tau * 6); } catch (e) { /* schon gestoppt */ } }
+  }
+
+  const live = new Map();
+  function noteOn(m, id) {
+    noteOff(id);
+    const c = audio();
+    live.set(id, voice(m, c.currentTime));
+    held.set(id, m);
+    drawPianoState();
+  }
+  function noteOff(id) {
+    const v = live.get(id);
+    if (v) { release(v, ac.currentTime); live.delete(id); }
+    if (held.delete(id)) drawPianoState();
+  }
+  function allOff() { for (const id of [...live.keys()]) noteOff(id); }
+
+  function tone(m, t, dur) {
+    const v = voice(m, t);
+    const end = t + Math.max(.05, dur - .02);
+    v.g.gain.setTargetAtTime(0, end, .05);
+    for (const o of v.os) o.stop(end + .4);
+    return v;
+  }
+
+  /* ---------------- Abspielen ---------------- */
+  function startPlay() {
+    stopPlay();
+    const c = audio(), sps = 60 / mm.tempo / 4, from = mm.start * barSteps();
+    const notes = mm.noten.filter(n => n.s >= from);
+    if (!notes.length) return toast("Ab hier gibt es keine Noten.");
+    const end = Math.max(...notes.map(n => n.s + n.d));
+    const t0 = c.currentTime + .08;
+    const voices = notes.map(n => tone(n.p, t0 + (n.s - from) * sps, n.d * sps));
+    play = { t0, sps, from, end, voices, raf: 0 };
+    drawControls();
+    tick();
+  }
+
+  function tick() {
+    if (!play) return;
+    if (!ui || !document.body.contains(ui.root)) return stopPlay();
+    const step = play.from + (ac.currentTime - play.t0) / play.sps;
+    if (step >= play.end) return stopPlay();
+    const bs = barSteps();
+    if (step >= (mm.start + mm.sicht) * bs) { mm.start += mm.sicht; drawTimeline(); drawControls(); }
+    placeHead(step);
+    play.raf = requestAnimationFrame(tick);
+  }
+
+  function stopPlay() {
+    if (!play) return;
+    cancelAnimationFrame(play.raf);
+    const t = ac.currentTime;
+    for (const v of play.voices) release(v, t, .03);
+    play = null;
+    placeHead(null);
+    drawControls();
+  }
+
+  /* ---------------- Noten bearbeiten ---------------- */
+  function follow(step) {
+    const bs = barSteps();
+    if (step < mm.start * bs || step >= (mm.start + mm.sicht) * bs) mm.start = Math.max(0, Math.floor(step / bs) - (step >= (mm.start + mm.sicht) * bs ? mm.sicht - 1 : 0));
+  }
+
+  function addNote(p, s) {
+    const n = { p, s, d: mm.laenge };
+    change(() => {
+      mm.noten = mm.noten.filter(x => !(x.s === s && x.p === p));
+      mm.noten.push(n);
+      mm.noten.sort((a, b) => a.s - b.s || a.p - b.p);
+      mm.sel = n;
+      mm.marke = s + n.d;
+      follow(Math.max(0, mm.marke - 1));
+    });
+  }
+
+  function removeNote(n) {
+    change(() => { mm.noten = mm.noten.filter(x => x !== n); if (mm.sel === n) mm.sel = null; });
+  }
+
+  function backspace() {
+    if (mm.sel) return removeNote(mm.sel);
+    const before = mm.noten.filter(n => n.s < mm.marke);
+    if (!before.length) return;
+    const last = before.reduce((a, n) => (n.s > a.s ? n : a));
+    mm.marke = last.s;
+    follow(mm.marke);
+    removeNote(last);
+  }
+
+  function setLast(m) {
+    mm.letzter = m;
+    if (ui) { ui.chip.textContent = noteName(m); ui.chip.classList.remove("leer"); }
+  }
+
+  function nav(d) { mm.start = Math.max(0, mm.start + d); drawTimeline(); drawControls(); }
+  function octave(d) {
+    const o = Math.min(6, Math.max(1, mm.oktave + d));
+    if (o === mm.oktave) return;
+    allOff(); mm.oktave = o; drawPiano(); drawTimeline(); drawControls();
+  }
+
+  /* Position auf der Timeline -> Schritt (oder null, wenn ausserhalb) */
+  function hit(x, y) {
+    if (!ui) return null;
+    const r = ui.grid.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top - 20 || y > r.bottom + 20) return null;
+    const vis = mm.sicht * barSteps(), g = snapGrid();
+    const raw = mm.start * barSteps() + Math.floor((x - r.left) / r.width * vis);
+    return { step: Math.floor(raw / g) * g };
+  }
+
+  /* Ton vom Klavier (oder "letzter Ton") auf die Timeline ziehen */
+  function dragTone(ev, m, sound) {
+    ev.preventDefault();
+    if (sound) noteOn(m, "ptr");
+    setLast(m);
+    const sx = ev.clientX, sy = ev.clientY;
+    let ghost = null;
+    const move = e => {
+      if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) {
+        ghost = el("div", { class: "mm-ghost" }, noteName(m));
+        document.body.append(ghost);
+        noteOff("ptr");
+      }
+      if (ghost) {
+        ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
+        const h = hit(e.clientX, e.clientY);
+        showPreview(h && { p: m, s: h.step, d: mm.laenge });
+      }
+    };
+    const up = e => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      noteOff("ptr");
+      if (!ghost) return;
+      ghost.remove(); showPreview(null);
+      const h = e.type === "pointerup" && hit(e.clientX, e.clientY);
+      if (h) addNote(m, h.step);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  /* Note auf der Timeline verschieben oder (am rechten Rand) verlängern */
+  function dragNote(ev, n, noteEl) {
+    ev.preventDefault(); ev.stopPropagation();
+    mm.sel = n;
+    const resize = ev.clientX > noteEl.getBoundingClientRect().right - 9;
+    const orig = { ...n }, before = JSON.stringify(mm.noten);
+    const sx = ev.clientX, sy = ev.clientY;
+    const stepPx = ui.grid.getBoundingClientRect().width / (mm.sicht * barSteps());
+    const g = snapGrid();
+    let lastP = n.p;
+    if (!resize) { noteOn(n.p, "ptr"); setLast(n.p); }
+    drawTimeline();
+    const move = e => {
+      const ds = Math.round((e.clientX - sx) / stepPx / g) * g;
+      if (resize) n.d = Math.max(1, orig.d + ds);
+      else {
+        n.s = Math.max(0, orig.s + ds);
+        n.p = Math.min(108, Math.max(21, orig.p - Math.round((e.clientY - sy) / ROWH)));
+        if (n.p !== lastP) { lastP = n.p; noteOn(n.p, "ptr"); setLast(n.p); }
+      }
+      drawTimeline();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      noteOff("ptr");
+      if (n.s !== orig.s || n.p !== orig.p || n.d !== orig.d) {
+        undo.push(before);
+        mm.noten.sort((a, b) => a.s - b.s || a.p - b.p);
+        mm.dirty = true; saveDraft();
+      }
+      draw();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  /* ---------------- Speichern / Laden (Supabase) ---------------- */
+  function dbErr(error) {
+    const m = (error && error.message) || String(error);
+    if (/melodien|does not exist|schema cache/i.test(m)) return "Die Tabelle für Melodien fehlt noch. Bitte das SQL aus supabase/melodien.sql in Supabase ausführen.";
+    return "Fehler: " + m;
+  }
+
+  async function save() {
+    const db = window.nqnDb;
+    if (!db) return toast("Keine Verbindung zu Supabase.");
+    if (!mm.noten.length) return toast("Die Melodie ist noch leer.");
+    if (!mm.titel.trim()) {
+      mm.titel = "Melodie " + new Date().toLocaleDateString("de-CH");
+      if (ui) ui.titel.value = mm.titel;
+    }
+    const row = { titel: mm.titel.trim(), taktart: mm.taktart, tempo: mm.tempo, takte: songBars(), noten: mm.noten, geaendert_am: new Date().toISOString() };
+    setStatus("Speichere …");
+    const res = mm.id
+      ? await db.from("melodien").update(row).eq("id", mm.id).select("id")
+      : await db.from("melodien").insert(row).select("id");
+    if (res.error) { drawControls(); return toast(dbErr(res.error), 6000); }
+    if (!res.data || !res.data.length) {
+      // Projekt wurde inzwischen gelöscht: beim nächsten Speichern neu anlegen
+      mm.id = null; drawControls();
+      return toast("Projekt nicht gefunden (gelöscht?). Nochmals speichern legt es neu an.", 6000);
+    }
+    mm.id = res.data[0].id;
+    mm.dirty = false; saveDraft(); drawControls();
+    toast("Gespeichert: " + mm.titel);
+  }
+
+  function load(row) {
+    stopPlay();
+    Object.assign(mm, {
+      id: row.id, titel: row.titel || "", taktart: TAKTARTEN[row.taktart] ? row.taktart : "4/4", tempo: row.tempo || 100,
+      noten: Array.isArray(row.noten) ? row.noten : [], start: 0, marke: 0, sel: null, dirty: false,
+    });
+    const ps = mm.noten.map(n => n.p);
+    if (ps.length) mm.oktave = Math.min(6, Math.max(1, Math.floor(Math.min(...ps) / 12) - 1));
+    undo = []; saveDraft(); renderMelody();
+  }
+
+  function newProject() {
+    if (mm.dirty && mm.noten.length && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem neu anfangen?")) return;
+    stopPlay();
+    Object.assign(mm, { id: null, titel: "", noten: [], start: 0, marke: 0, sel: null, dirty: false });
+    undo = []; saveDraft(); renderMelody();
+  }
+
+  async function openList() {
+    const db = window.nqnDb;
+    if (!db) return toast("Keine Verbindung zu Supabase.");
+    const list = el("div", { class: "mm-list" }, el("p", { class: "muted" }, "Lade …"));
+    const modal = el("div", { class: "fc-modal", onclick: e => { if (e.target === modal) modal.remove(); } },
+      el("div", { class: "fc-modal-box" },
+        el("h2", { style: "margin-top:0" }, "Meine Melodien"), list,
+        el("div", { class: "btn-row" }, el("button", { class: "btn secondary", onclick: () => modal.remove() }, "Schliessen"))));
+    document.body.append(modal);
+    const { data, error } = await db.from("melodien").select("id,titel,taktart,tempo,takte,noten,geaendert_am").order("geaendert_am", { ascending: false });
+    if (error) return list.replaceChildren(el("p", { class: "login-err" }, dbErr(error)));
+    if (!data.length) return list.replaceChildren(el("p", { class: "muted" }, "Noch keine Melodien gespeichert."));
+    list.replaceChildren(...data.map(r => {
+      const del = el("button", { class: "btn ghost", title: "Löschen" }, "Löschen");
+      del.addEventListener("click", async e => {
+        e.stopPropagation();
+        if (!del.classList.contains("sure")) { del.classList.add("sure"); del.textContent = "Wirklich löschen?"; return; }
+        const { error: err } = await db.from("melodien").delete().eq("id", r.id);
+        if (err) return toast(dbErr(err));
+        if (mm.id === r.id) { mm.id = null; mm.dirty = true; saveDraft(); drawControls(); }
+        item.remove();
+        toast("Gelöscht: " + r.titel);
+      });
+      const item = el("div", { class: "block-item", onclick: () => {
+        if (mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?")) return;
+        modal.remove(); load(r);
+      } },
+        el("div", { class: "block-num mm-num" }, "♪"),
+        el("div", { class: "block-title" }, r.titel,
+          el("div", { class: "muted small" }, `${r.takte || "?"} Takte · ${r.taktart} · ${r.tempo} BPM · ${new Date(r.geaendert_am).toLocaleDateString("de-CH")}`)),
+        del);
+      return item;
+    }));
+  }
+
+  /* Für die Instrumenten-Tabs: Melodien auflisten und laden */
+  window.nqnMelodien = {
+    async liste() {
+      const { data, error } = await window.nqnDb.from("melodien").select("id,titel,taktart,tempo,takte,geaendert_am").order("geaendert_am", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    async laden(id) {
+      const { data, error } = await window.nqnDb.from("melodien").select("*").eq("id", id).single();
+      if (error) throw error;
+      return data;
+    },
+    notenName: noteName,
+    taktLaenge: t => TAKTARTEN[t] || 16,
+  };
+
+  /* ---------------- Oberfläche ---------------- */
+  function renderMelody() {
+    allOff();
+    const sel = (opts, val, onchange, title) => {
+      const s = el("select", { class: "mm-select", title, onchange: e => { onchange(e.target.value); e.target.blur(); } },
+        opts.map(([v, l]) => el("option", { value: v, selected: String(v) === String(val) }, l)));
+      return s;
+    };
+    ui = {};
+    ui.titel = el("input", { type: "text", class: "mm-titel", placeholder: "Name der Melodie", value: mm.titel,
+      oninput: e => { mm.titel = e.target.value; mm.dirty = true; saveDraft(); drawControls(); } });
+    ui.status = el("span", { class: "mm-status" });
+    ui.save = el("button", { class: "btn mm-blue", title: "Speichern (Strg+S)", onclick: save }, "Speichern");
+    ui.lens = el("div", { class: "mm-lens" }, LENGTHS.map(([st, lab], i) =>
+      el("button", { class: "mm-len", "data-st": st, title: `${lab} (Taste ${i + 1})`, onclick: () => { mm.laenge = st; drawControls(); } }, lab)));
+    ui.write = el("button", { class: "mm-toggle", title: "Direkt schreiben: jede gespielte Taste wird an der grünen Marke eingefügt",
+      onclick: () => { mm.schreiben = !mm.schreiben; drawControls(); } }, "Direkt schreiben");
+    ui.play = el("button", { class: "btn mm-blue mm-play", title: "Abspielen ab dem ersten sichtbaren Takt (Leertaste)", onclick: () => (play ? stopPlay() : startPlay()) }, "▶ Abspielen");
+    ui.tempo = el("input", { type: "number", class: "mm-num-in", min: 30, max: 260, value: mm.tempo, title: "Tempo (Schläge pro Minute)",
+      onchange: e => { mm.tempo = Math.min(260, Math.max(30, +e.target.value || 100)); e.target.value = mm.tempo; mm.dirty = true; saveDraft(); drawControls(); } });
+    ui.range = el("div", { class: "mm-range" });
+    ui.head = el("div", { class: "mm-bars" });
+    ui.labels = el("div", { class: "mm-labels" });
+    ui.grid = el("div", { class: "mm-grid", onpointerdown: gridDown, ondblclick: e => e.preventDefault() });
+    ui.oct = el("span", { class: "mm-oct" });
+    ui.piano = el("div", { class: "mm-piano" });
+    ui.chip = el("div", { class: "mm-chip" + (mm.letzter == null ? " leer" : ""), title: "Zuletzt gespielter Ton – auf die Timeline ziehen",
+      onpointerdown: e => { if (mm.letzter != null) dragTone(e, mm.letzter, true); } }, mm.letzter == null ? "–" : noteName(mm.letzter));
+    ui.del = el("button", { class: "btn ghost mm-del", title: "Ausgewählte Note löschen (Entf)", onclick: () => mm.sel && removeNote(mm.sel) }, "Note löschen");
+
+    const arrow = (txt, d, title) => el("button", { class: "mm-arrow", title, onclick: () => nav(d) }, txt);
+    ui.root = el("div", { class: "mm" },
+      el("div", { class: "mm-top" },
+        el("h1", {}, "Melody Maker"),
+        el("div", { class: "mm-proj" }, ui.titel, ui.status,
+          el("button", { class: "btn secondary", onclick: newProject }, "Neu"),
+          el("button", { class: "btn secondary", onclick: openList }, "Meine Melodien"),
+          ui.save)),
+      el("div", { class: "mm-tools" },
+        el("label", { class: "mm-field" }, "Takt", sel(Object.keys(TAKTARTEN).map(k => [k, k]), mm.taktart, v => { mm.taktart = v; mm.dirty = true; saveDraft(); draw(); }, "Taktart")),
+        el("label", { class: "mm-field" }, "Tempo", ui.tempo),
+        el("label", { class: "mm-field" }, "Anzeigen", sel([[1, "1 Takt"], [2, "2 Takte"], [4, "4 Takte"], [8, "8 Takte"]], mm.sicht, v => { mm.sicht = +v; draw(); }, "Wie viele Takte auf einmal")),
+        ui.lens, ui.write, ui.play),
+      el("div", { class: "mm-nav" },
+        arrow("◀", -1, "Einen Takt zurück (Pfeil links)"), ui.range, arrow("▶", 1, "Einen Takt weiter (Pfeil rechts)"),
+        el("span", { class: "mm-spacer" }), ui.del),
+      el("div", { class: "mm-tl" },
+        el("div", { class: "mm-corner" }), ui.head,
+        ui.labels, el("div", { class: "mm-gridwrap" }, ui.grid)),
+      el("div", { class: "mm-pianobar" },
+        el("button", { class: "mm-arrow", title: "Oktave tiefer (Pfeil runter)", onclick: () => octave(-1) }, "−"), ui.oct,
+        el("button", { class: "mm-arrow", title: "Oktave höher (Pfeil hoch)", onclick: () => octave(1) }, "+"),
+        el("span", { class: "mm-spacer" }),
+        el("span", { class: "muted small" }, "Letzter Ton:"), ui.chip),
+      ui.piano,
+      el("p", { class: "muted small mm-help" },
+        "Klavier: Tasten ", el("b", {}, KEYS.map(k => LABEL[k]).join(" ")),
+        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · 1–5 Notenlänge · Entf löschen · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
+    main().replaceChildren(ui.root);
+    drawPiano();
+    draw();
+  }
+
+  function gridDown(e) {
+    if (e.target.closest(".mm-note")) return;
+    const h = hit(e.clientX, e.clientY);
+    if (!h) return;
+    mm.marke = h.step; mm.sel = null; draw();
+  }
+
+  function draw() { drawControls(); drawTimeline(); }
+
+  function setStatus(t) { if (ui) ui.status.textContent = t; }
+
+  function drawControls() {
+    if (!ui) return;
+    ui.range.textContent = mm.sicht === 1 ? `Takt ${mm.start + 1}` : `Takte ${mm.start + 1}–${mm.start + mm.sicht}`;
+    ui.range.title = `Die Melodie hat ${songBars()} Takt(e)`;
+    for (const b of ui.lens.children) b.classList.toggle("on", +b.dataset.st === mm.laenge);
+    ui.write.classList.toggle("on", mm.schreiben);
+    ui.play.textContent = play ? "■ Stopp" : "▶ Abspielen";
+    ui.oct.textContent = `Oktave ${mm.oktave}`;
+    ui.del.style.visibility = mm.sel ? "visible" : "hidden";
+    setStatus(mm.dirty ? (mm.noten.length ? "nicht gespeichert" : "") : (mm.id ? "gespeichert" : ""));
+    ui.status.classList.toggle("warn", mm.dirty && mm.noten.length > 0);
+  }
+
+  function range() {
+    const bs = barSteps(), v0 = mm.start * bs, v1 = v0 + mm.sicht * bs;
+    let lo = base(), hi = base() + 24;
+    for (const n of mm.noten) if (n.s < v1 && n.s + n.d > v0) { lo = Math.min(lo, n.p); hi = Math.max(hi, n.p); }
+    return { lo, hi, v0, v1, vis: v1 - v0 };
+  }
+
+  function drawTimeline() {
+    if (!ui) return;
+    const { lo, hi, v0, vis } = range(), bs = barSteps();
+    const pct = s => ((s - v0) / vis * 100) + "%";
+    const rows = hi - lo + 1;
+    ui.grid.style.height = ui.labels.style.height = rows * ROWH + "px";
+    ui.head.replaceChildren(...Array.from({ length: mm.sicht }, (_, i) =>
+      el("div", { class: "mm-barno", style: `left:${i / mm.sicht * 100}%;width:${100 / mm.sicht}%` }, String(mm.start + i + 1))));
+    const parts = [];
+    const labels = [];
+    for (let p = hi; p >= lo; p--) {
+      const top = (hi - p) * ROWH;
+      parts.push(el("div", { class: "mm-row" + (isBlack(p) ? " blk" : "") + (p % 12 === 0 ? " c" : ""), style: `top:${top}px` }));
+      labels.push(el("div", { class: "mm-lab" + (isBlack(p) ? " blk" : "") + (p % 12 === 0 ? " c" : ""), style: `top:${top}px` }, noteName(p)));
+    }
+    const beat = mm.taktart === "6/8" ? 6 : 4;
+    for (let s = v0; s <= v0 + vis; s++) {
+      const cls = (s % bs === 0) ? "bar" : (s % bs) % beat === 0 ? "beat" : vis <= 32 ? "sub" : null;
+      if (cls) parts.push(el("div", { class: "mm-vl " + cls, style: `left:${pct(s)}` }));
+    }
+    for (const n of mm.noten) {
+      if (n.s + n.d <= v0 || n.s >= v0 + vis || n.p < lo || n.p > hi) continue;
+      const ne = el("div", { class: "mm-note" + (n === mm.sel ? " sel" : ""), title: `${noteName(n.p)} – ${durName(n.d)}`,
+        style: `left:${pct(n.s)};width:calc(${n.d / vis * 100}% - 2px);top:${(hi - n.p) * ROWH + 1}px` }, noteName(n.p));
+      ne.addEventListener("pointerdown", e => dragNote(e, n, ne));
+      ne.addEventListener("dblclick", e => { e.stopPropagation(); removeNote(n); });
+      parts.push(ne);
+    }
+    ui.preview = el("div", { class: "mm-note preview hidden" });
+    ui.mark = el("div", { class: "mm-mark", style: `left:${pct(mm.marke)}`, title: "Einfügemarke" });
+    if (mm.marke < v0 || mm.marke > v0 + vis) ui.mark.style.display = "none";
+    ui.headLine = el("div", { class: "mm-head hidden" });
+    parts.push(ui.preview, ui.mark, ui.headLine);
+    ui.grid.replaceChildren(...parts);
+    ui.labels.replaceChildren(...labels);
+    ui.rangeInfo = { lo, hi, v0, vis };
+  }
+
+  function durName(d) {
+    const l = LENGTHS.find(([st]) => st === d);
+    return l ? l[1] : d + " Sechzehntel";
+  }
+
+  function showPreview(n) {
+    if (!ui || !ui.preview) return;
+    const { lo, hi, v0, vis } = ui.rangeInfo;
+    if (!n || n.p < lo || n.p > hi) return ui.preview.classList.add("hidden");
+    ui.preview.classList.remove("hidden");
+    ui.preview.textContent = noteName(n.p);
+    ui.preview.style.cssText = `left:${(n.s - v0) / vis * 100}%;width:calc(${n.d / vis * 100}% - 2px);top:${(hi - n.p) * ROWH + 1}px`;
+  }
+
+  function placeHead(step) {
+    if (!ui || !ui.headLine) return;
+    const { v0, vis } = ui.rangeInfo;
+    if (step == null || step < v0 || step > v0 + vis) return ui.headLine.classList.add("hidden");
+    ui.headLine.classList.remove("hidden");
+    ui.headLine.style.left = ((step - v0) / vis * 100) + "%";
+  }
+
+  function drawPiano() {
+    if (!ui) return;
+    const b = base(), keys = [];
+    const whites = [];
+    for (let m = b; m <= b + 24; m++) if (!isBlack(m)) whites.push(m);
+    const W = 100 / whites.length;
+    for (let m = b; m <= b + 24; m++) {
+      const off = m - b, code = KEYS[off];
+      const blk = isBlack(m);
+      const wi = whites.indexOf(blk ? m - 1 : m);
+      const style = blk ? `left:calc(${(wi + 1) * W}% - ${W * .3}%);width:${W * .6}%` : `left:${wi * W}%;width:${W}%`;
+      keys.push(el("div", { class: "mm-key " + (blk ? "black" : "white"), "data-m": m, style,
+        onpointerdown: e => dragTone(e, m, true) },
+        !blk && el("span", { class: "mm-kname" + (m % 12 === 0 ? " c" : "") }, noteName(m)),
+        code && el("span", { class: "mm-kcode" }, LABEL[code])));
+    }
+    ui.piano.replaceChildren(...keys);
+    drawPianoState();
+  }
+
+  function drawPianoState() {
+    if (!ui) return;
+    const on = new Set(held.values());
+    for (const k of ui.piano.children) k.classList.toggle("down", on.has(+k.dataset.m));
+  }
+
+  /* ---------------- Tastatur ---------------- */
+  const pressed = new Map(); // code -> Tonhöhe
+  document.addEventListener("keydown", e => {
+    if (!ui || !document.body.contains(ui.root) || document.getElementById("login") || document.querySelector(".fc-modal")) return;
+    const t = e.target;
+    const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); save(); return; }
+    if (typing) { if (e.key === "Enter" || e.key === "Escape") t.blur(); return; }
+    if (t && t.tagName === "BUTTON") t.blur();
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+      return;
+    }
+    if (e.altKey) return;
+    const i = KEYS.indexOf(e.code);
+    if (i >= 0) {
+      e.preventDefault();
+      if (e.repeat) return;
+      const m = base() + i;
+      pressed.set(e.code, m);
+      noteOn(m, e.code);
+      setLast(m);
+      if (mm.schreiben) addNote(m, mm.marke);
+      return;
+    }
+    const digit = /^Digit([1-5])$/.exec(e.code) || /^Numpad([1-5])$/.exec(e.code);
+    if (digit) { mm.laenge = LENGTHS[+digit[1] - 1][0]; drawControls(); return; }
+    switch (e.code) {
+      case "ArrowLeft": e.preventDefault(); nav(-1); break;
+      case "ArrowRight": e.preventDefault(); nav(1); break;
+      case "ArrowUp": e.preventDefault(); octave(1); break;
+      case "ArrowDown": e.preventDefault(); octave(-1); break;
+      case "Space": e.preventDefault(); if (!e.repeat) (play ? stopPlay() : startPlay()); break;
+      case "Delete": case "Backspace": e.preventDefault(); backspace(); break;
+      case "Escape": mm.sel = null; draw(); break;
+    }
+  });
+  document.addEventListener("keyup", e => {
+    if (pressed.has(e.code)) { pressed.delete(e.code); noteOff(e.code); }
+  });
+  window.addEventListener("blur", () => { pressed.clear(); allOff(); });
+
+  /* ---------------- Als Tab anmelden ---------------- */
+  SECTIONS.push({ id: "melody", kuerzel: "MELODY", titel: "Melody Maker", art: "melody", render: renderMelody });
+  if (typeof render === "function" && window.nqnUser) render();
+})();
