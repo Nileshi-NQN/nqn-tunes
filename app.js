@@ -41,6 +41,8 @@ const SECTIONS = [
   { id: "theorie", kuerzel: "THEORIE", titel: "Theorie üben",
     text: "Musiktheorie spielerisch trainieren.",
     geplant: [["Noten lesen", "Violin- und Bassschlüssel"], ["Intervalle", "hören und benennen"], ["Tonleitern und Akkorde", "Dur, Moll und mehr"]] },
+  /* Instrumente: art "instrument" = eigene Tab-Farbe (side-instr). Melody Maker: art "melody" (side-melody). */
+  { id: "bambusax", kuerzel: "BAMBUSAX", titel: "Bambusax", art: "instrument", render: () => renderBambusax() },
 ];
 
 const state = { active: null };
