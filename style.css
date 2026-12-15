@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; --accent: #6b4eff; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
+header { padding: 2rem 1rem; text-align: center; background: var(--accent); color: #fff; }
+header h1 { margin: 0; }
+main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.card { border: 1px solid #8884; border-radius: 12px; padding: 1rem 1.25rem; }
+.card h2 { margin-top: 0; font-size: 1.2rem; }
