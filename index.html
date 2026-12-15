@@ -3,43 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NQN Tunes</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#262626">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>NQN-Tunes</title>
+  <link rel="stylesheet" href="style.css?v=1">
 </head>
 <body>
-  <header>
-    <h1>🎵 NQN Tunes</h1>
-    <p>Noten sammeln · transponieren · Musiktheorie üben</p>
-    <div id="user-bar" hidden>
-      <span id="user-email"></span>
-      <button id="logout" type="button" class="link">Abmelden</button>
-    </div>
-  </header>
-
-  <p id="status" class="status" hidden></p>
-
-  <section id="login" class="login card" hidden>
-    <h2>Anmelden</h2>
-    <form id="login-form">
-      <label>E-Mail
-        <input type="email" name="email" autocomplete="username" required>
-      </label>
-      <label>Passwort
-        <input type="password" name="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit">Anmelden</button>
-      <p id="login-error" class="error" role="alert"></p>
-    </form>
-  </section>
-
-  <main id="app" hidden>
-    <section class="card"><h2>Meine Noten</h2><p>Kommt bald.</p></section>
-    <section class="card"><h2>Transponieren</h2><p>Kommt bald.</p></section>
-    <section class="card"><h2>Theorie üben</h2><p>Kommt bald.</p></section>
-  </main>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <nav id="sidebar">
+    <button id="tabs-toggle" class="tabs-toggle" title="Tabs ein-/ausblenden" onclick="nqnToggleTabs()">☰</button>
+    <div id="subject-list"></div>
+    <button class="side-logout side-first" title="Abmelden" onclick="nqnLogout()">Abmelden</button>
+    <button id="home-btn" class="home-btn" title="Startseite" onclick="goHome()"><img src="home_nqn.png" alt="Startseite"></button>
+  </nav>
+  <main id="main"></main>
+  <div id="toast" class="hidden"></div>
+  <script src="config.js?v=1"></script>
+  <script src="vendor/supabase.js?v=1"></script>
+  <script src="app.js?v=1"></script>
 </body>
 </html>
