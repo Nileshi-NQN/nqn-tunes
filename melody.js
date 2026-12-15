@@ -9,7 +9,8 @@
 "use strict";
 (function () {
   /* ---------------- Musik-Grundlagen ---------------- */
-  const NAMES = ["C", "Cis", "D", "Es", "E", "F", "Fis", "G", "Gis", "A", "B", "H"];
+  // Schreibweise wie auf der Grifftabelle: # und b, B = H
+  const NAMES = ["C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"];
   const isBlack = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
   const noteName = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
   const LENGTHS = [[16, "Ganze"], [8, "Halbe"], [4, "Viertel"], [2, "Achtel"], [1, "16tel"]];
@@ -441,8 +442,8 @@
   /* ---------------- Tonart erkennen (Krumhansl-Profile) ---------------- */
   const DUR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
   const MOLL = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-  const DUR_N = ["C", "Des", "D", "Es", "E", "F", "Fis", "G", "As", "A", "B", "H"];
-  const MOLL_N = ["c", "cis", "d", "es", "e", "f", "fis", "g", "gis", "a", "b", "h"];
+  const DUR_N = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const MOLL_N = ["c", "c#", "d", "eb", "e", "f", "f#", "g", "g#", "a", "bb", "b"];
   function tonart(noten) {
     if (!noten || !noten.length) return "–";
     const h = new Array(12).fill(0);

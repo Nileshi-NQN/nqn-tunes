@@ -191,7 +191,7 @@ function griffSVG(griff) {
 
 const bx = { liste: null, melodie: null, scroll: null };
 const BX_MEL_KEY = "nqn-bx-melodie", BX_SPEED_KEY = "nqn-bx-speed";
-const bxNamen = ["C", "Cis", "D", "Es", "E", "F", "Fis", "G", "Gis", "A", "B", "H"];
+const bxNamen = ["C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"];
 
 function bxSpeed() { return +(localStorage.getItem(BX_SPEED_KEY) || 60); }
 
