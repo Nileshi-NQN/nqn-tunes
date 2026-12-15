@@ -1,4 +1,5 @@
 :root { color-scheme: light dark; --accent: #6b4eff; }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
 header { padding: 2rem 1rem; text-align: center; background: var(--accent); color: #fff; }
@@ -6,3 +7,13 @@ header h1 { margin: 0; }
 main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .card { border: 1px solid #8884; border-radius: 12px; padding: 1rem 1.25rem; }
 .card h2 { margin-top: 0; font-size: 1.2rem; }
+#user-bar { margin-top: .75rem; font-size: .9rem; opacity: .9; }
+button { font: inherit; padding: .55rem 1rem; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }
+button.link { background: none; color: inherit; text-decoration: underline; padding: 0 0 0 .5rem; }
+.login { max-width: 360px; margin: 2rem auto; }
+.login form { display: grid; gap: .8rem; }
+.login label { display: grid; gap: .25rem; font-size: .95rem; }
+.login input { font: inherit; padding: .5rem .6rem; border: 1px solid #8886; border-radius: 8px; }
+.error { color: #d33; min-height: 1.2em; margin: 0; }
+.status { max-width: 600px; margin: 2rem auto; padding: 1rem; border-radius: 8px; background: #fc03; text-align: center; }
