@@ -679,3 +679,12 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 @media (max-width: 700px) and (orientation: portrait) {
   #sidebar { width: 100%; overflow-x: auto; }
 }
+
+/* ---------- Tab-Farben: Instrumente blau, Melody Maker grün ---------- */
+.side-btn.side-instr { background: var(--blue); }
+.side-btn.side-melody { background: #3f9a6b; }
+
+/* ---------- Bambusax: Grifftabelle ---------- */
+.wrap-wide { max-width: 1100px; }
+.griff-blatt { margin: 18px 0 10px; overflow-x: auto; }
+.griff-svg { display: block; width: 100%; height: auto; max-width: 900px; margin: 0 auto; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
