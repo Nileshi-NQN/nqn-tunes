@@ -361,6 +361,58 @@ function vollbild() {
   if (box.requestFullscreen) box.requestFullscreen().then(() => document.addEventListener("fullscreenchange", fs)).catch(() => {});
 }
 
+/* ---------- Spielanleitung (aus der beigelegten Anleitung) ---------- */
+
+function spielanleitung() {
+  const p = t => el("p", {}, t);
+  const teil = (titel, ...inhalt) => el("details", { class: "bx-anl-teil", open: true }, el("summary", {}, titel), ...inhalt);
+  const finger = [
+    ["Linker Zeigfinger", "An beiden Gelenken gebogen. Fingerspitze seitlich auf dem Loch."],
+    ["Linker Daumen", "Rechter Winkel zum Instrument, flach auf dem Griffloch."],
+    ["Linker Mittelfinger", "Nur am Hauptgelenk gebogen, flach zum Instrument abfallend. Fingerspitze auf dem Loch."],
+    ["Linker Ringfinger", "Wie der Mittelfinger."],
+    ["Linker kleiner Finger", "Vollständig gestreckt, Spitze auf dem Loch."],
+    ["Rechter Zeigfinger", "Leicht gebogen."],
+    ["Rechter Mittelfinger", "Beinahe gerade."],
+    ["Rechter Ringfinger", "Kontakt mit dem Mittelfinger."],
+    ["Rechter kleiner Finger", "Gerade."],
+  ];
+  const fehler = [
+    ["Kein Ton", "Wahrscheinlich ist das Instrument nicht genügend im Mund oder der Lippendruck ist zu gross. Es kann auch sein, dass der Luftdruck zu klein ist."],
+    ["Unkonstanter Ton", "Unkonstanter Lippendruck oder Luftlöcher bei den Fingern."],
+    ["Ton zu tief", "Zu geringer Lippendruck."],
+    ["Unklarer Ton", "Das Instrument ist zu weit im Mund drin."],
+    ["Kreischen", "Luftlöcher bei den Fingern oder zu viel Druck der Unterlippe."],
+  ];
+  return el("section", { class: "bx-anl" },
+    el("h2", {}, "Spielanleitung Mini-Sax"),
+    teil("Das Mini-Sax",
+      p("Das Mini-Sax ist ein kleines, handliches Rohrblattinstrument für Amateure und Profis. Erfahrene Spieler finden darin die klangliche Vielfalt und die vibrierende Stärke eines Saxophons. Für Anfänger ist es lustig und einfach und gleichzeitig eine gute Übung für andere Rohrblattinstrumente. Jedes Mini-Sax ist individuell aus sorgfältig ausgelesenem Bambus gemacht."),
+      p("Dein Mini-Sax ist auf C-Dur gestimmt (es gibt es auch in B). Es hat neun Grifflöcher: fünf für die linke Hand, die nahe beim Mund gehalten wird, und vier für die rechte Hand, die unter der linken greift. Der rechte Daumen wird nur gebraucht, um das Instrument zu halten.")),
+    teil("Ansatz: Mund, Zähne, Lippen",
+      el("ul", {},
+        el("li", {}, "Nimm das Instrument volle 2 bis 3 cm in den Mund, damit das Blatt frei schwingen kann."),
+        el("li", {}, "Beiss nicht ins Blatt. Decke die unteren Zähne mit den Lippen ab, drücke leicht mit dem Unterkiefer und blase dann."),
+        el("li", {}, "Die oberen Zähne dürfen direkt auf dem Mundstück aufliegen."),
+        el("li", {}, "Der Druck der Lippen beeinflusst die Tonhöhe.")),
+      p("Mit den verschiedenen Fingerkombinationen und dem richtigen Lippendruck kannst du eine vollständige chromatische Tonleiter spielen. Töne lassen sich auch leicht verbiegen. Spezielle Klänge gibt es, wenn du gleichzeitig trillerst und verbiegst oder beim Spielen summst. Das klingt bluesig. Das Mini-Sax ist ein neues Instrument, es gibt keine Regeln: Spiel so, dass es dir Spass macht.")),
+    teil("Das erste Spielen",
+      el("ol", {},
+        el("li", {}, "Greif das mittlere C: linker Zeigfinger und Daumen. Der rechte kleine Finger hält das Instrument, wenn die unteren Löcher offen sind."),
+        el("li", {}, "Blas tief aus dem Zwerchfell (Diaphragma), mit offener Kehle."),
+        el("li", {}, "Drück mit dem Unterkiefer, bis das C kommt. Mach ein kleines Lippenvibrato."),
+        el("li", {}, "Sobald der Ton klar ist, spiel langsam die Tonleiter hinunter."),
+        el("li", {}, "Wenn bei den gegriffenen Löchern Luft entweicht (nebliger oder schriller Ton), geh zurück zum C und wiederhole, bis du das tiefe C erreichst.")),
+      p("Tipp: Fühl mit den Fingern nach den Kreisen der Grifflöcher.")),
+    teil("Fingerhaltung",
+      el("ol", { class: "bx-anl-finger" }, finger.map(([f, t]) => el("li", {}, el("b", {}, f + ": "), t)))),
+    teil("Fehlfunktionen",
+      el("ul", {}, fehler.map(([f, t]) => el("li", {}, el("b", {}, f + ": "), t))),
+      p("Das Blatt sollte etwa 1 mm vom Ende des Instruments stehen, so dass es den Hohlraum darunter bündig überdeckt.")),
+    teil("Blatt",
+      p("Das beigelegte Blatt ist ein Tenorsaxblatt, in jedem Musikfachgeschäft erhältlich. Für einfaches Spielen nimm ein dünnes Blatt (Stärke 1 bis 1.5), für mehr Tonstärke ein dickeres (2 bis 2.5).")));
+}
+
 /* ---------- Tab-Inhalt ---------- */
 
 function renderBambusax() {
@@ -373,5 +425,6 @@ function renderBambusax() {
     el("h2", { class: "griff-titel" }, "Grifftabelle für Mini-Sax, in C"),
     el("div", { class: "griff-blatt", title: "Doppelklick: ganze Tabelle auf den Bildschirm", ondblclick: vollbild }, grifftabelleSVG()),
     el("p", { class: "griff-quelle muted small" }, "Doppelklick auf die Tabelle zeigt sie bildschirmfüllend · Quelle: ",
-      el("a", { href: "https://www.bamboosaxophone.com", target: "_blank", rel: "noopener" }, "www.bamboosaxophone.com"))));
+      el("a", { href: "https://www.bamboosaxophone.com", target: "_blank", rel: "noopener" }, "www.bamboosaxophone.com")),
+    spielanleitung()));
 }
