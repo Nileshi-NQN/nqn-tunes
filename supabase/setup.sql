@@ -18,6 +18,11 @@ create table if not exists public.noten (
 --    Da Registrierungen ausgeschaltet sind, gibt es nur Nils' Konto.
 alter table public.noten enable row level security;
 
+-- Nur angemeldete Benutzer dürfen die Tabelle über die API ansprechen
+-- (welche Zeilen genau, regeln die Policies unten).
+revoke all on public.noten from anon;
+grant select, insert, update, delete on public.noten to authenticated;
+
 drop policy if exists "noten: nur eigene lesen"   on public.noten;
 drop policy if exists "noten: nur eigene anlegen" on public.noten;
 drop policy if exists "noten: nur eigene ändern"  on public.noten;
