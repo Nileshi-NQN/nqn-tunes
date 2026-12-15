@@ -48,7 +48,7 @@ const state = { active: null };
 function renderSidebar() {
   document.getElementById("subject-list").replaceChildren(...SECTIONS.map(s =>
     el("button", {
-      class: "side-btn" + (state.active === s ? " active" : ""),
+      class: "side-btn" + (s.art ? " side-" + ({ instrument: "instr", melody: "melody" }[s.art] || s.art) : "") + (state.active === s ? " active" : ""),
       title: s.titel,
       onclick: () => { state.active = s; render(); },
     }, s.kuerzel)));
@@ -128,6 +128,7 @@ function renderHome() {
 /* ---------------- Bereich ---------------- */
 
 function renderSection(s) {
+  if (s.render) return s.render();
   main().replaceChildren(el("div", { class: "wrap" },
     el("h1", {}, s.titel),
     el("div", { class: "muted" }, s.text),
