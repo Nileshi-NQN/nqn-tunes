@@ -321,8 +321,8 @@
   function load(row) {
     stopPlay();
     Object.assign(mm, {
-      id: row.id, titel: row.titel || "", taktart: TAKTARTEN[row.taktart] ? row.taktart : "4/4", tempo: row.tempo || 100,
-      noten: Array.isArray(row.noten) ? row.noten : [], start: 0, marke: 0, sel: null, dirty: false,
+      id: row.vorlage ? null : row.id, titel: row.titel || "", taktart: TAKTARTEN[row.taktart] ? row.taktart : "4/4", tempo: row.tempo || 100,
+      noten: Array.isArray(row.noten) ? JSON.parse(JSON.stringify(row.noten)) : [], start: 0, marke: 0, sel: null, dirty: false,
     });
     const ps = mm.noten.map(n => n.p);
     if (ps.length) mm.oktave = Math.min(6, Math.max(1, Math.floor(Math.min(...ps) / 12) - 1));
@@ -336,40 +336,128 @@
     undo = []; saveDraft(); renderMelody();
   }
 
+  function frage(r) {
+    return !(mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?"));
+  }
+
+  /* ---------------- Tonart erkennen (Krumhansl-Profile) ---------------- */
+  const DUR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const MOLL = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const DUR_N = ["C", "Des", "D", "Es", "E", "F", "Fis", "G", "As", "A", "B", "H"];
+  const MOLL_N = ["c", "cis", "d", "es", "e", "f", "fis", "g", "gis", "a", "b", "h"];
+  function tonart(noten) {
+    if (!noten || !noten.length) return "–";
+    const h = new Array(12).fill(0);
+    for (const n of noten) h[((n.p % 12) + 12) % 12] += n.d;
+    const sorted = [...noten].sort((x, y) => x.s - y.s);
+    const erst = sorted[0].p % 12, letzt = sorted[sorted.length - 1].p % 12;
+    const korr = (x, y) => {
+      const mx = x.reduce((a, b) => a + b) / 12, my = y.reduce((a, b) => a + b) / 12;
+      let num = 0, dx = 0, dy = 0;
+      for (let i = 0; i < 12; i++) { num += (x[i] - mx) * (y[i] - my); dx += (x[i] - mx) ** 2; dy += (y[i] - my) ** 2; }
+      return dx && dy ? num / Math.sqrt(dx * dy) : 0;
+    };
+    let best = null;
+    for (let t = 0; t < 12; t++) for (const [prof, namen, moll] of [[DUR, DUR_N, false], [MOLL, MOLL_N, true]]) {
+      const rot = prof.map((_, i) => prof[(i - t + 12) % 12]);
+      // kleiner Bonus, wenn die Melodie auf dem Grundton endet oder beginnt
+      const r = korr(h, rot) + (letzt === t ? .12 : 0) + (erst === t ? .04 : 0);
+      if (!best || r > best.r) best = { r, name: namen[t] + (moll ? "-Moll" : "-Dur") };
+    }
+    return best.name;
+  }
+
+  /* ---------------- Dateien (Tabelle) ---------------- */
+  function frage(r) {
+    return !(mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?"));
+  }
+
+  const dateiSort = { key: "geaendert_am", ab: true };
   async function openList() {
     const db = window.nqnDb;
-    if (!db) return toast("Keine Verbindung zu Supabase.");
-    const list = el("div", { class: "mm-list" }, el("p", { class: "muted" }, "Lade …"));
+    const body = el("tbody", {}, el("tr", {}, el("td", { colspan: 8, class: "muted" }, "Lade …")));
+    const kopf = el("tr");
     const modal = el("div", { class: "fc-modal", onclick: e => { if (e.target === modal) modal.remove(); } },
-      el("div", { class: "fc-modal-box" },
-        el("h2", { style: "margin-top:0" }, "Meine Melodien"), list,
+      el("div", { class: "fc-modal-box mm-files" },
+        el("h2", { style: "margin-top:0" }, "Dateien"),
+        el("div", { class: "mm-tablewrap" }, el("table", { class: "mm-table" }, el("thead", {}, kopf), body)),
         el("div", { class: "btn-row" }, el("button", { class: "btn secondary", onclick: () => modal.remove() }, "Schliessen"))));
     document.body.append(modal);
-    const { data, error } = await db.from("melodien").select("id,titel,taktart,tempo,takte,noten,geaendert_am").order("geaendert_am", { ascending: false });
-    if (error) return list.replaceChildren(el("p", { class: "login-err" }, dbErr(error)));
-    if (!data.length) return list.replaceChildren(el("p", { class: "muted" }, "Noch keine Melodien gespeichert."));
-    list.replaceChildren(...data.map(r => {
-      const del = el("button", { class: "btn ghost", title: "Löschen" }, "Löschen");
-      del.addEventListener("click", async e => {
-        e.stopPropagation();
-        if (!del.classList.contains("sure")) { del.classList.add("sure"); del.textContent = "Wirklich löschen?"; return; }
-        const { error: err } = await db.from("melodien").delete().eq("id", r.id);
-        if (err) return toast(dbErr(err));
-        if (mm.id === r.id) { mm.id = null; mm.dirty = true; saveDraft(); drawControls(); }
-        item.remove();
-        toast("Gelöscht: " + r.titel);
+    let eigene = [], fehler = "";
+    if (!db) fehler = "Keine Verbindung zu Supabase.";
+    else {
+      const { data, error } = await db.from("melodien").select("id,titel,taktart,tempo,takte,noten,geaendert_am").order("geaendert_am", { ascending: false });
+      if (error) fehler = dbErr(error); else eigene = data;
+    }
+    const zeilen = [...eigene, ...VORLAGEN].map(r => ({ ...r, ton: tonart(r.noten), anz: (r.noten || []).length }));
+    const spalten = [["titel", "Name"], ["ton", "Tonart"], ["takte", "Takte"], ["taktart", "Takt"], ["tempo", "Tempo"], ["anz", "Noten"], ["geaendert_am", "Geändert"], [null, ""]];
+    const zeichne = () => {
+      kopf.replaceChildren(...spalten.map(([k, l]) => el("th", { class: k ? "sort" + (dateiSort.key === k ? " on" : "") : "",
+        onclick: () => { if (!k) return; dateiSort.ab = dateiSort.key === k ? !dateiSort.ab : k === "geaendert_am"; dateiSort.key = k; zeichne(); } },
+        l, dateiSort.key === k ? (dateiSort.ab ? " ▼" : " ▲") : "")));
+      const k = dateiSort.key, f = dateiSort.ab ? -1 : 1;
+      const liste = [...zeilen].sort((x, y) => {
+        if (!!x.vorlage !== !!y.vorlage) return x.vorlage ? 1 : -1; // eigene zuerst
+        const a = x[k] ?? "", b = y[k] ?? "";
+        return (typeof a === "number" ? a - b : String(a).localeCompare(String(b), "de")) * f;
       });
-      const item = el("div", { class: "block-item", onclick: () => {
-        if (mm.dirty && mm.noten.length && mm.id !== r.id && !confirm("Die aktuelle Melodie ist nicht gespeichert. Trotzdem öffnen?")) return;
-        modal.remove(); load(r);
-      } },
-        el("div", { class: "block-num mm-num" }, "♪"),
-        el("div", { class: "block-title" }, r.titel,
-          el("div", { class: "muted small" }, `${r.takte || "?"} Takte · ${r.taktart} · ${r.tempo} BPM · ${new Date(r.geaendert_am).toLocaleDateString("de-CH")}`)),
-        del);
-      return item;
-    }));
+      const rows = liste.map(r => {
+        const oeffnen = () => { if (frage(r)) { modal.remove(); load(r); } };
+        let del = null;
+        if (!r.vorlage) {
+          del = el("button", { class: "btn ghost", title: "Löschen" }, "Löschen");
+          del.addEventListener("click", async e => {
+            e.stopPropagation();
+            if (!del.classList.contains("sure")) { del.classList.add("sure"); del.textContent = "Wirklich?"; return; }
+            const { error: err } = await db.from("melodien").delete().eq("id", r.id);
+            if (err) return toast(dbErr(err));
+            if (mm.id === r.id) { mm.id = null; mm.dirty = true; saveDraft(); drawControls(); }
+            zeilen.splice(zeilen.indexOf(r), 1);
+            zeichne();
+            toast("Gelöscht: " + r.titel);
+          });
+        }
+        return el("tr", { class: (r.vorlage ? "vorlage" : "") + (mm.id && mm.id === r.id ? " aktiv" : ""), ondblclick: oeffnen, title: "Doppelklick zum Öffnen" },
+          el("td", { class: "name" }, r.titel, r.vorlage ? el("span", { class: "mm-tag" }, "Vorlage") : null),
+          el("td", {}, r.ton), el("td", {}, r.takte || "?"), el("td", {}, r.taktart), el("td", {}, r.tempo),
+          el("td", {}, r.anz),
+          el("td", {}, r.geaendert_am ? new Date(r.geaendert_am).toLocaleDateString("de-CH") : "–"),
+          el("td", { class: "akt" }, el("button", { class: "btn mm-blue mm-open", onclick: oeffnen }, "Öffnen"), del));
+      });
+      if (fehler) rows.unshift(el("tr", {}, el("td", { colspan: 8, class: "login-err" }, fehler)));
+      else if (!eigene.length) rows.unshift(el("tr", {}, el("td", { colspan: 8, class: "muted" }, "Noch keine eigenen Melodien gespeichert.")));
+      body.replaceChildren(...rows);
+    };
+    zeichne();
   }
+
+  /* ---------------- Vorlagen (fest eingebaut) ---------------- */
+  // Schreibweise: [Tonhöhe, Dauer in 16teln]; Tonhöhe 0 = Pause
+  const T = { C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, B4: 70, H4: 71, C5: 72, D5: 74 };
+  function folge(liste) {
+    let s = 0; const noten = [];
+    for (const [p, d] of liste) { if (p) noten.push({ p, s, d }); s += d; }
+    return noten;
+  }
+  const q = p => [p, 4], h = p => [p, 8], w = p => [p, 16], e = p => [p, 2];
+  const { C4, D4, E4, F4, G4, A4, B4, H4, C5, D5 } = T;
+  const VORLAGEN = [
+    { titel: "C-Dur-Tonleiter", tempo: 90, folge: [C4, D4, E4, F4, G4, A4, H4, C5, H4, A4, G4, F4, E4, D4].map(q).concat([h(C4)]) },
+    { titel: "Alle meine Entchen", tempo: 100, folge: [q(C4), q(D4), q(E4), q(F4), h(G4), h(G4), q(A4), q(A4), q(A4), q(A4), w(G4),
+      q(A4), q(A4), q(A4), q(A4), w(G4), q(F4), q(F4), q(F4), q(F4), h(E4), h(E4), q(D4), q(D4), q(D4), q(D4), w(C4)] },
+    { titel: "Hänschen klein", tempo: 110, folge: [q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(D4), q(E4), q(F4), q(G4), q(G4), h(G4),
+      q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(E4), q(G4), q(G4), w(C4),
+      q(D4), q(D4), q(D4), q(D4), q(D4), q(E4), h(F4), q(E4), q(E4), q(E4), q(E4), q(E4), q(F4), h(G4),
+      q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(E4), q(G4), q(G4), w(C4)] },
+    { titel: "Bruder Jakob (in F)", tempo: 100, folge: [q(F4), q(G4), q(A4), q(F4), q(F4), q(G4), q(A4), q(F4), q(A4), q(B4), h(C5), q(A4), q(B4), h(C5),
+      e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), q(F4), q(C4), h(F4), q(F4), q(C4), h(F4)] },
+    { titel: "Ode an die Freude", tempo: 100, folge: [q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [E4, 6], e(D4), h(D4),
+      q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [D4, 6], e(C4), h(C4)] },
+  ].map((v, i) => {
+    const noten = folge(v.folge);
+    const end = noten.reduce((a, n) => Math.max(a, n.s + n.d), 0);
+    return { id: "vorlage-" + i, vorlage: true, titel: v.titel, taktart: "4/4", tempo: v.tempo, takte: Math.ceil(end / 16), noten };
+  });
 
   /* Für die Instrumenten-Tabs: Melodien auflisten und laden */
   window.nqnMelodien = {
@@ -378,12 +466,16 @@
       if (error) throw error;
       return data;
     },
+    vorlagen: VORLAGEN,
     async laden(id) {
+      const v = VORLAGEN.find(x => x.id === id);
+      if (v) return JSON.parse(JSON.stringify(v));
       const { data, error } = await window.nqnDb.from("melodien").select("*").eq("id", id).single();
       if (error) throw error;
       return data;
     },
     notenName: noteName,
+    tonart,
     taktLaenge: t => TAKTARTEN[t] || 16,
   };
 
@@ -399,6 +491,7 @@
     ui.titel = el("input", { type: "text", class: "mm-titel", placeholder: "Name der Melodie", value: mm.titel,
       oninput: e => { mm.titel = e.target.value; mm.dirty = true; saveDraft(); drawControls(); } });
     ui.status = el("span", { class: "mm-status" });
+    ui.key = el("span", { class: "mm-key-info", title: "Aus den Tönen erkannte Tonart" });
     ui.save = el("button", { class: "btn mm-blue", title: "Speichern (Strg+S)", onclick: save }, "Speichern");
     ui.lens = el("div", { class: "mm-lens" }, LENGTHS.map(([st, lab], i) =>
       el("button", { class: "mm-len", "data-st": st, title: `${lab} (Taste ${i + 1})`, onclick: () => { mm.laenge = st; drawControls(); } }, lab)));
@@ -415,15 +508,16 @@
     ui.piano = el("div", { class: "mm-piano" });
     ui.chip = el("div", { class: "mm-chip" + (mm.letzter == null ? " leer" : ""), title: "Zuletzt gespielter Ton – auf die Timeline ziehen",
       onpointerdown: e => { if (mm.letzter != null) dragTone(e, mm.letzter, true); } }, mm.letzter == null ? "–" : noteName(mm.letzter));
-    ui.del = el("button", { class: "btn ghost mm-del", title: "Ausgewählte Note löschen (Entf)", onclick: () => mm.sel && removeNote(mm.sel) }, "Note löschen");
+    ui.del = el("button", { class: "btn ghost mm-del", title: "Löschen (Entf)", onclick: () => (mm.bereich ? bereichLoeschen() : mm.sel && removeNote(mm.sel)) }, "Note löschen");
+    ui.dup = el("button", { class: "btn ghost mm-del", title: "Duplizieren (Strg+D)", onclick: duplizieren }, "Duplizieren");
 
     const arrow = (txt, d, title) => el("button", { class: "mm-arrow", title, onclick: () => nav(d) }, txt);
     ui.root = el("div", { class: "mm" },
       el("div", { class: "mm-top" },
         el("h1", {}, "Melody Maker"),
-        el("div", { class: "mm-proj" }, ui.titel, ui.status,
+        el("div", { class: "mm-proj" }, ui.titel, ui.key, ui.status,
           el("button", { class: "btn secondary", onclick: newProject }, "Neu"),
-          el("button", { class: "btn secondary", onclick: openList }, "Meine Melodien"),
+          el("button", { class: "btn secondary", onclick: openList }, "📁 Dateien"),
           ui.save)),
       el("div", { class: "mm-tools" },
         el("label", { class: "mm-field" }, "Takt", sel(Object.keys(TAKTARTEN).map(k => [k, k]), mm.taktart, v => { mm.taktart = v; mm.dirty = true; saveDraft(); draw(); }, "Taktart")),
@@ -432,7 +526,7 @@
         ui.lens, ui.write, ui.play),
       el("div", { class: "mm-nav" },
         arrow("◀", -1, "Einen Takt zurück (Pfeil links)"), ui.range, arrow("▶", 1, "Einen Takt weiter (Pfeil rechts)"),
-        el("span", { class: "mm-spacer" }), ui.del),
+        el("span", { class: "mm-spacer" }), ui.dup, ui.del),
       el("div", { class: "mm-tl" },
         el("div", { class: "mm-corner" }), ui.head,
         ui.labels, el("div", { class: "mm-gridwrap" }, ui.grid)),
@@ -444,17 +538,71 @@
       ui.piano,
       el("p", { class: "muted small mm-help" },
         "Klavier: Tasten ", el("b", {}, KEYS.map(k => LABEL[k]).join(" ")),
-        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · 1–5 Notenlänge · Entf löschen · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
+        " · Ton auf die Timeline ziehen · ↑ ↓ Oktave · ← → Takte · Leertaste abspielen · 1–5 Notenlänge · Entf löschen · Bereich ziehen + Strg+D duplizieren · Strg+Z rückgängig · Strg+S speichern · Note am rechten Rand ziehen = länger/kürzer, Doppelklick = löschen"));
     main().replaceChildren(ui.root);
     drawPiano();
     draw();
   }
 
+  /* Klick = Einfügemarke setzen, Ziehen = Bereich auswählen */
   function gridDown(e) {
     if (e.target.closest(".mm-note")) return;
     const h = hit(e.clientX, e.clientY);
     if (!h) return;
-    mm.marke = h.step; mm.sel = null; draw();
+    e.preventDefault();
+    const sx = e.clientX, g = snapGrid();
+    const r = ui.grid.getBoundingClientRect(), vis = mm.sicht * barSteps(), v0 = mm.start * barSteps();
+    const roh = x => v0 + (x - r.left) / r.width * vis;
+    const a0 = roh(sx);
+    let ziehen = false;
+    const move = ev => {
+      if (!ziehen && Math.abs(ev.clientX - sx) < 6) return;
+      ziehen = true;
+      const b0 = roh(ev.clientX);
+      const a = Math.max(0, Math.floor(Math.min(a0, b0) / g) * g), b = Math.ceil(Math.max(a0, b0) / g) * g;
+      mm.bereich = b > a ? { a, b } : null;
+      mm.sel = null;
+      drawTimeline(); drawControls();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (!ziehen) { mm.marke = h.step; mm.sel = null; mm.bereich = null; draw(); }
+      else if (mm.bereich) toast("Bereich gewählt: Strg+D dupliziert, Entf löscht.", 2500);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  const imBereich = () => mm.bereich ? mm.noten.filter(n => n.s >= mm.bereich.a && n.s < mm.bereich.b) : [];
+
+  function duplizieren() {
+    let kopien, neu = null;
+    if (mm.bereich) {
+      const { a, b } = mm.bereich, len = b - a;
+      kopien = imBereich().map(n => ({ p: n.p, s: n.s + len, d: n.d }));
+      neu = { a: a + len, b: b + len };
+    } else if (mm.sel) {
+      kopien = [{ p: mm.sel.p, s: mm.sel.s + mm.sel.d, d: mm.sel.d }];
+    } else return toast("Zuerst einen Bereich ziehen oder eine Note wählen.");
+    if (!kopien.length) return toast("Im Bereich sind keine Noten.");
+    change(() => {
+      const key = n => n.p + ":" + n.s;
+      const neuK = new Set(kopien.map(key));
+      // Ziel-Bereich wird überschrieben (eine Melodie soll sich nicht stapeln)
+      mm.noten = mm.noten.filter(n => !neuK.has(key(n)) && !(neu && n.s >= neu.a && n.s < neu.b)).concat(kopien);
+      mm.noten.sort((x, y) => x.s - y.s || x.p - y.p);
+      if (neu) { mm.bereich = neu; follow(neu.b - 1); }
+      else { mm.sel = kopien[0]; follow(kopien[0].s); }
+    });
+  }
+
+  function bereichLoeschen() {
+    const weg = new Set(imBereich());
+    if (!weg.size) { mm.bereich = null; return draw(); }
+    change(() => { mm.noten = mm.noten.filter(n => !weg.has(n)); });
   }
 
   function draw() { drawControls(); drawTimeline(); }
@@ -469,7 +617,9 @@
     ui.write.classList.toggle("on", mm.schreiben);
     ui.play.textContent = play ? "■ Stopp" : "▶ Abspielen";
     ui.oct.textContent = `Oktave ${mm.oktave}`;
-    ui.del.style.visibility = mm.sel ? "visible" : "hidden";
+    ui.key.textContent = mm.noten.length ? "Tonart: " + tonart(mm.noten) : "";
+    ui.del.style.visibility = ui.dup.style.visibility = mm.sel || mm.bereich ? "visible" : "hidden";
+    ui.del.textContent = mm.bereich ? "Bereich löschen" : "Note löschen";
     setStatus(mm.dirty ? (mm.noten.length ? "nicht gespeichert" : "") : (mm.id ? "gespeichert" : ""));
     ui.status.classList.toggle("warn", mm.dirty && mm.noten.length > 0);
   }
@@ -505,11 +655,18 @@
       if (n.s + n.d <= v0 || n.s >= v0 + vis || n.p < lo || n.p > hi) continue;
       const ne = el("div", { class: "mm-note" + (n === mm.sel ? " sel" : ""), title: `${noteName(n.p)} – ${durName(n.d)}`,
         style: `left:${pct(n.s)};width:calc(${n.d / vis * 100}% - 2px);top:${(hi - n.p) * ROWH + 1}px` }, noteName(n.p));
-      ne.addEventListener("pointerdown", e => dragNote(e, n, ne));
+      ne.__n = n;
+      ne.addEventListener("pointerdown", e => { mm.bereich = null; dragNote(e, n, ne); });
       ne.addEventListener("dblclick", e => { e.stopPropagation(); removeNote(n); });
       parts.push(ne);
     }
     ui.preview = el("div", { class: "mm-note preview hidden" });
+    if (mm.bereich) {
+      const { a, b } = mm.bereich, a1 = Math.max(a, v0), b1 = Math.min(b, v0 + vis);
+      if (b1 > a1) parts.push(el("div", { class: "mm-bereich", style: `left:${pct(a1)};width:${(b1 - a1) / vis * 100}%` }));
+    }
+    const drin = new Set(imBereich());
+    for (const ne of parts) if (ne.__n && drin.has(ne.__n)) ne.classList.add("inber");
     ui.mark = el("div", { class: "mm-mark", style: `left:${pct(mm.marke)}`, title: "Einfügemarke" });
     if (mm.marke < v0 || mm.marke > v0 + vis) ui.mark.style.display = "none";
     ui.headLine = el("div", { class: "mm-head hidden" });
@@ -578,6 +735,7 @@
     if (t && t.tagName === "BUTTON") t.blur();
     if (e.ctrlKey || e.metaKey) {
       if (e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+      if (e.key.toLowerCase() === "d") { e.preventDefault(); duplizieren(); }
       return;
     }
     if (e.altKey) return;
@@ -600,8 +758,8 @@
       case "ArrowUp": e.preventDefault(); octave(1); break;
       case "ArrowDown": e.preventDefault(); octave(-1); break;
       case "Space": e.preventDefault(); if (!e.repeat) (play ? stopPlay() : startPlay()); break;
-      case "Delete": case "Backspace": e.preventDefault(); backspace(); break;
-      case "Escape": mm.sel = null; draw(); break;
+      case "Delete": case "Backspace": e.preventDefault(); mm.bereich ? bereichLoeschen() : backspace(); break;
+      case "Escape": mm.sel = null; mm.bereich = null; draw(); break;
     }
   });
   document.addEventListener("keyup", e => {
@@ -610,6 +768,6 @@
   window.addEventListener("blur", () => { pressed.clear(); allOff(); });
 
   /* ---------------- Als Tab anmelden ---------------- */
-  SECTIONS.push({ id: "melody", kuerzel: "MELODY", titel: "Melody Maker", art: "melody", render: renderMelody });
+  SECTIONS.unshift({ id: "melody", kuerzel: "MELODY", titel: "Melody Maker", art: "melody", render: renderMelody });
   if (typeof render === "function" && window.nqnUser) render();
 })();

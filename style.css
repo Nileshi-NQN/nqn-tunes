@@ -682,7 +682,7 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 
 /* ---------- Tab-Farben: Instrumente blau, Melody Maker grün ---------- */
 .side-btn.side-instr { background: var(--blue); }
-.side-btn.side-melody { background: #3f9a6b; }
+.side-btn.side-melody { background: var(--red); }
 
 /* ---------- Bambusax: Grifftabelle ---------- */
 .wrap-wide { max-width: 1100px; }
@@ -765,3 +765,59 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
   .mm-kname { display: none; }
   .mm-play { margin-left: 0; }
 }
+
+/* ---------- Bambusax: Melodie und Vollbild ---------- */
+.griff-blatt { cursor: zoom-in; }
+.bx-full { position: fixed; inset: 0; z-index: 400; background: #111; display: flex; align-items: center; justify-content: center; padding: 1vh 1vw; cursor: zoom-out; }
+.bx-full .griff-svg { width: 100%; height: 100%; max-width: none; box-shadow: none; }
+.bx-panel { background: var(--panel); border-radius: 16px; padding: 12px 14px; margin: 14px 0 6px; }
+.bx-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.bx-sel { min-width: 220px; }
+.bx-play { padding: 8px 16px; }
+.bx-small { padding: 8px 12px; }
+.bx-range { width: 140px; accent-color: var(--red); }
+.bx-speedval { min-width: 30px; color: var(--text); }
+.bx-strip { overflow-x: auto; background: #1c1c1c; border-radius: 12px; padding: 10px 0; min-height: 80px; }
+.bx-leer { padding: 18px 16px; }
+.bx-track { display: flex; align-items: stretch; width: max-content; padding: 0 12px; }
+.bx-note { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 4px; box-sizing: border-box; }
+.bx-name { font-weight: 700; font-size: 20px; }
+.bx-name small { font-size: 12px; color: var(--muted); margin-left: 1px; }
+.bx-bild { width: 56px; }
+.bx-griff { display: block; width: 56px; height: auto; border-radius: 6px; }
+.bx-note.okt .bx-griff { outline: 2px dashed var(--orange); outline-offset: 2px; }
+.bx-hint { font-size: 12px; color: var(--orange); }
+.bx-alt { display: flex; align-items: center; gap: 2px; }
+.bx-pfeil { background: var(--red); color: var(--dark-text); border: 0; border-radius: 8px; width: 24px; height: 24px; font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
+.bx-z { font-size: 12px; color: var(--muted); min-width: 26px; text-align: center; }
+.bx-pause { flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #666; font-size: 26px; }
+.bx-strip { padding-top: 18px; }
+.bx-takt { flex-shrink: 0; width: 2px; background: #666; margin: 0 8px; position: relative; font-size: 11px; color: var(--muted); }
+.bx-takt > span { position: absolute; top: -16px; left: 4px; }
+.bx-takt.first { background: transparent; margin: 0 4px 0 0; }
+/* Melodie füllt den Bildschirm, Grifftabelle erst weiter unten */
+.bx-oben { min-height: calc(100vh - 96px); display: flex; flex-direction: column; margin-bottom: 40px; }
+.bx-oben .bx-panel { flex: 1; display: flex; flex-direction: column; }
+.bx-oben .bx-strip { flex: 1; display: flex; align-items: center; }
+.bx-oben .bx-leer { align-self: center; }
+.bx-runter { text-align: center; margin-top: 10px; }
+.bx-panel.bx-fs { position: fixed; inset: 0; z-index: 400; margin: 0; border-radius: 0; background: var(--bg); padding: 16px 20px; }
+.bx-panel.bx-fs .bx-track { zoom: 1.35; }
+/* Melody Maker: Bereich, Tonart, Dateien */
+.mm-bereich { position: absolute; top: 0; bottom: 0; background: rgba(240,138,60,.18); border-left: 2px solid var(--red); border-right: 2px solid var(--red); pointer-events: none; z-index: 1; }
+.mm-note.inber { box-shadow: 0 0 0 2px var(--red); }
+.mm-key-info { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.fc-modal-box.mm-files { width: min(1000px, 96vw); }
+.mm-tablewrap { overflow-x: auto; }
+.mm-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.mm-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 2px solid #444; white-space: nowrap; user-select: none; }
+.mm-table th.sort { cursor: pointer; }
+.mm-table th.on { color: var(--text); }
+.mm-table td { padding: 8px 10px; border-bottom: 1px solid #3a3a3a; white-space: nowrap; }
+.mm-table tr:hover td { background: #383838; }
+.mm-table tr.aktiv td { background: rgba(63,154,107,.18); }
+.mm-table td.name { font-weight: 600; white-space: normal; min-width: 160px; }
+.mm-table td.akt { text-align: right; }
+.mm-table .mm-open { padding: 6px 12px; font-size: 14px; }
+.mm-table .btn.ghost { padding: 6px 8px; font-size: 14px; }
+.mm-tag { margin-left: 8px; font-size: 11px; font-weight: 600; background: #444; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
