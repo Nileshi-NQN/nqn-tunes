@@ -831,3 +831,23 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 .mm .btn.mm-rec.on { background: #d1404f; color: #fff; animation: mm-blink 1s infinite; }
 @keyframes mm-blink { 50% { filter: brightness(1.3); } }
 .bx-note { align-items: flex-start; } .bx-note .bx-name { padding-left: 0; }
+
+/* Bambusax: Grösse, "Ganze Melodie", Countdown */
+.bx-panel { position: relative; --bx-zoom: 1; }
+.bx-track { zoom: var(--bx-zoom); }
+.bx-panel.bx-fs .bx-track { zoom: calc(var(--bx-zoom) * 1.35); }
+.bx-gruppe { display: flex; align-items: stretch; flex-shrink: 0; }
+.bx-zoom { width: 110px; }
+.bx-ganzmodus .bx-strip { overflow-x: hidden; overflow-y: auto; }
+.bx-oben .bx-ganzmodus .bx-strip { align-items: flex-start; }
+.bx-ganzmodus .bx-track { width: auto; flex-wrap: wrap; row-gap: 26px; }
+.bx-ganzmodus .bx-panel, .bx-panel.bx-ganzmodus { min-width: 0; }
+.bx-countdown { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(20, 20, 20, .72); border-radius: inherit; cursor: pointer; }
+.bx-countdown-zahl { font-size: 140px; font-weight: 800; color: var(--orange); line-height: 1; }
+.bx-countdown-zahl.puls { animation: bx-puls 1s ease-out; }
+.bx-countdown-txt { margin-top: 10px; font-size: 20px; color: var(--muted); }
+@keyframes bx-puls { from { transform: scale(1.5); opacity: .3; } 30% { transform: scale(1); opacity: 1; } }
+.bx-ganzmodus .bx-track { flex: 1 1 auto; min-width: 0; }
+.bx-ganzmodus .bx-strip { max-height: calc(100vh - 150px); }
+.bx-panel.bx-fs.bx-ganzmodus .bx-strip { max-height: none; min-height: 0; }

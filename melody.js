@@ -81,6 +81,10 @@
     if (ac.state === "suspended") ac.resume();
     return ac;
   }
+  // iPad/iPhone: Safari gibt den Ton oft erst nach einem "touchend" frei
+  const tonFrei = () => { if (ac && ac.state !== "running") ac.resume().catch(() => {}); };
+  document.addEventListener("touchend", tonFrei, { passive: true });
+  document.addEventListener("pointerup", tonFrei);
 
   function voice(m, t) {
     const c = audio(), f = 440 * 2 ** ((m - 69) / 12);
@@ -314,14 +318,15 @@
   }
 
   /* Ton vom Klavier (oder "letzter Ton") auf die Timeline ziehen */
-  function dragTone(ev, m, sound) {
+  function dragTone(ev, m, sound, schreibbar) {
     ev.preventDefault();
     if (sound) noteOn(m, "ptr");
     setLast(m);
     const sx = ev.clientX, sy = ev.clientY;
     let ghost = null;
+    const schwelle = ev.pointerType === "touch" ? 14 : 6; // Finger wackeln mehr als die Maus
     const move = e => {
-      if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) {
+      if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) > schwelle) {
         ghost = el("div", { class: "mm-ghost" }, noteName(m));
         document.body.append(ghost);
         noteOff("ptr");
@@ -337,7 +342,9 @@
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       noteOff("ptr");
-      if (!ghost) return;
+      // Nur angetippt (nicht gezogen): bei "Direkt schreiben" an der Marke einfügen.
+      // Wichtig fürs iPad, dort gibt es keine Computertastatur.
+      if (!ghost) { if (schreibbar && mm.schreiben && !rec && e.type === "pointerup") addNote(m, mm.marke); return; }
       ghost.remove(); showPreview(null);
       const h = e.type === "pointerup" && hit(e.clientX, e.clientY);
       if (h) addNote(m, h.step);
@@ -648,7 +655,7 @@
     ui.save = el("button", { class: "btn mm-blue", title: "Speichern (Strg+S)", onclick: save }, "Speichern");
     ui.lens = el("div", { class: "mm-lens" }, LENGTHS.map(([st, lab], i) =>
       el("button", { class: "mm-len", "data-st": st, title: `${lab} (Taste ${i + 1})`, onclick: () => { mm.laenge = st; drawControls(); } }, lab)));
-    ui.write = el("button", { class: "mm-toggle", title: "Direkt schreiben: jede gespielte Taste wird an der grünen Marke eingefügt",
+    ui.write = el("button", { class: "mm-toggle", title: "Direkt schreiben: jede gespielte oder angetippte Klaviertaste wird an der grünen Marke eingefügt",
       onclick: () => { mm.schreiben = !mm.schreiben; drawControls(); } }, "Direkt schreiben");
     ui.rec = el("button", { class: "btn mm-rec", title: "Live aufnehmen ab dem Takt mit der grünen Marke (R)", onclick: () => (rec ? stopRec() : startRec()) }, "● Aufnehmen");
     ui.metro = el("button", { class: "mm-toggle" + (mm.metronom ? " on" : ""), title: "Metronom während der Aufnahme",
@@ -871,7 +878,7 @@
       const wi = whites.indexOf(blk ? m - 1 : m);
       const style = blk ? `left:calc(${(wi + 1) * W}% - ${W * .3}%);width:${W * .6}%` : `left:${wi * W}%;width:${W}%`;
       keys.push(el("div", { class: "mm-key " + (blk ? "black" : "white"), "data-m": m, style,
-        onpointerdown: e => dragTone(e, m, true) },
+        onpointerdown: e => dragTone(e, m, true, true) },
         !blk && el("span", { class: "mm-kname" + (m % 12 === 0 ? " c" : "") }, noteName(m)),
         code && el("span", { class: "mm-kcode" }, LABEL[code])));
     }
