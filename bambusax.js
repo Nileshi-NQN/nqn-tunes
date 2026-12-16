@@ -245,7 +245,8 @@ function melodiePanel() {
       el("optgroup", { label: fehler ? "Meine Melodien (nicht geladen)" : eigene.length ? "Meine Melodien" : "Meine Melodien (noch keine)" }, eigene.map(opt)),
       el("optgroup", { label: "Pop & EDM" }, gr("pop").map(opt)),
       el("optgroup", { label: "Lieder & Klassik" }, gr("lied").map(opt)));
-    selT.replaceChildren(el("option", { value: "" }, "– Tonleiter wählen –"), ...gr("tonleiter").map(opt));
+    selT.replaceChildren(el("option", { value: "" }, "– Tonleiter wählen –"),
+      ...gr("tonleiter").map(m => el("option", { value: m.id, selected: m.id === gemerkt }, m.titel.replace(/^Tonleiter /, ""))));
     if (gemerkt && bx.liste.some(m => m.id === gemerkt)) waehle(gemerkt);
   };
   ladeListe();
