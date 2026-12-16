@@ -198,8 +198,10 @@ function bxZoom() { return +(localStorage.getItem(BX_ZOOM_KEY) || 100); }
 function bxGanz() { return localStorage.getItem(BX_GANZ_KEY) === "1"; }
 
 function melodiePanel() {
-  const sel = el("select", { class: "mm-select bx-sel", onchange: e => { e.target.blur(); waehle(e.target.value); } },
+  const sel = el("select", { class: "mm-select bx-sel", onchange: e => { e.target.blur(); selT.value = ""; waehle(e.target.value); } },
     el("option", { value: "" }, "Lade Melodien …"));
+  const selT = el("select", { class: "mm-select bx-sel", onchange: e => { e.target.blur(); sel.value = ""; waehle(e.target.value); } },
+    el("option", { value: "" }, "– Tonleiter wählen –"));
   const strip = el("div", { class: "bx-strip" }, el("div", { class: "muted bx-leer" }, "Wähle oben eine Melodie aus dem Melody Maker."));
   const speedVal = el("span", { class: "bx-speedval" }, bxSpeed());
   const playBtn = el("button", { class: "btn bx-play", onclick: () => (bx.scroll ? stopScroll() : startScroll()) }, "▶ Autoscroll");
@@ -214,6 +216,7 @@ function melodiePanel() {
   const panel = el("div", { class: "bx-panel" },
     el("div", { class: "bx-bar" },
       el("label", { class: "mm-field" }, "Melodie", sel),
+      el("label", { class: "mm-field" }, "Tonleiter", selT),
       el("span", { class: "mm-spacer" }),
       el("button", { class: "btn secondary bx-small", title: "Zum Anfang", onclick: () => { stopScroll(); strip.scrollLeft = strip.scrollTop = 0; } }, "⏮"),
       playBtn,
@@ -237,9 +240,12 @@ function melodiePanel() {
     bx.liste = [...eigene, ...vorlagen];
     const gemerkt = localStorage.getItem(BX_MEL_KEY) || "";
     const opt = m => el("option", { value: m.id, selected: m.id === gemerkt }, m.titel);
+    const gr = g => vorlagen.filter(v => v.gruppe === g);
     sel.replaceChildren(el("option", { value: "" }, "– Melodie wählen –"),
       el("optgroup", { label: fehler ? "Meine Melodien (nicht geladen)" : eigene.length ? "Meine Melodien" : "Meine Melodien (noch keine)" }, eigene.map(opt)),
-      el("optgroup", { label: "Vorlagen" }, vorlagen.map(opt)));
+      el("optgroup", { label: "Pop & EDM" }, gr("pop").map(opt)),
+      el("optgroup", { label: "Lieder & Klassik" }, gr("lied").map(opt)));
+    selT.replaceChildren(el("option", { value: "" }, "– Tonleiter wählen –"), ...gr("tonleiter").map(opt));
     if (gemerkt && bx.liste.some(m => m.id === gemerkt)) waehle(gemerkt);
   };
   ladeListe();
@@ -310,7 +316,7 @@ function notenKarte(n, U, MIN, wahl) {
     zeichneMelodie(); // alle gleichen Töne mitziehen
   };
   return el("div", { class: "bx-note" + (hinweis ? " okt" : ""), style: `width:${Math.max(MIN, n.d * U)}px`, title: hinweis || undefined },
-    el("div", { class: "bx-name" }, name, el("small", {}, okt)),
+    el("div", { class: "bx-name" + (name.includes("/") ? " lang" : "") }, name, el("small", {}, okt)),
     bild,
     griffe.length > 1
       ? el("div", { class: "bx-alt" },
