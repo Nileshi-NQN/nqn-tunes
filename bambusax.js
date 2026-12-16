@@ -190,10 +190,12 @@ function griffSVG(griff) {
 /* ---------- Melodie für Bambusax ---------- */
 
 const bx = { liste: null, melodie: null, scroll: null };
-const BX_MEL_KEY = "nqn-bx-melodie", BX_SPEED_KEY = "nqn-bx-speed";
+const BX_MEL_KEY = "nqn-bx-melodie", BX_SPEED_KEY = "nqn-bx-speed", BX_ZOOM_KEY = "nqn-bx-zoom", BX_GANZ_KEY = "nqn-bx-ganz";
 const bxNamen = ["C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"];
 
 function bxSpeed() { return +(localStorage.getItem(BX_SPEED_KEY) || 60); }
+function bxZoom() { return +(localStorage.getItem(BX_ZOOM_KEY) || 100); }
+function bxGanz() { return localStorage.getItem(BX_GANZ_KEY) === "1"; }
 
 function melodiePanel() {
   const sel = el("select", { class: "mm-select bx-sel", onchange: e => { e.target.blur(); waehle(e.target.value); } },
@@ -204,16 +206,25 @@ function melodiePanel() {
   const speed = el("input", { type: "range", min: 10, max: 300, step: 5, value: bxSpeed(), class: "bx-range", title: "Scroll-Geschwindigkeit",
     oninput: e => { localStorage.setItem(BX_SPEED_KEY, e.target.value); speedVal.textContent = e.target.value; } });
   const fsBtn = el("button", { class: "btn secondary bx-small", title: "Vollbild (Esc beendet)", onclick: () => melodieVollbild() }, "⛶ Vollbild");
+  const zoomVal = el("span", { class: "bx-speedval" }, bxZoom() + "%");
+  const zoom = el("input", { type: "range", min: 30, max: 200, step: 5, value: bxZoom(), class: "bx-range bx-zoom", title: "Grösse der Noten",
+    oninput: e => setzeZoom(+e.target.value) });
+  const ganzBtn = el("button", { class: "mm-toggle bx-ganz" + (bxGanz() ? " on" : ""),
+    title: "Ganze Melodie auf einmal zeigen (in Zeilen, passend verkleinert)", onclick: () => setzeGanz(!bxGanz()) }, "▦ Ganze Melodie");
   const panel = el("div", { class: "bx-panel" },
     el("div", { class: "bx-bar" },
       el("label", { class: "mm-field" }, "Melodie", sel),
       el("span", { class: "mm-spacer" }),
-      el("button", { class: "btn secondary bx-small", title: "Zum Anfang", onclick: () => { stopScroll(); strip.scrollLeft = 0; } }, "⏮"),
+      el("button", { class: "btn secondary bx-small", title: "Zum Anfang", onclick: () => { stopScroll(); strip.scrollLeft = strip.scrollTop = 0; } }, "⏮"),
       playBtn,
       el("label", { class: "mm-field" }, "Tempo", speed, speedVal),
+      el("label", { class: "mm-field" }, "Grösse", zoom, zoomVal),
+      ganzBtn,
       fsBtn),
     strip);
-  bx.ui = { sel, strip, playBtn, panel, fsBtn };
+  bx.ui = { sel, strip, playBtn, panel, fsBtn, zoom, zoomVal, ganzBtn };
+  panel.classList.toggle("bx-ganzmodus", bxGanz());
+  panel.style.setProperty("--bx-zoom", bxZoom() / 100);
 
   const ladeListe = async () => {
     const vorlagen = (window.nqnMelodien && window.nqnMelodien.vorlagen) || [];
@@ -253,11 +264,18 @@ function zeichneMelodie() {
   const noten = [...(m.noten || [])].sort((a, b) => a.s - b.s || b.p - a.p);
   if (!noten.length) { strip.replaceChildren(el("div", { class: "muted bx-leer" }, "Diese Melodie ist leer.")); return; }
   const U = 22, MIN = 64, wahl = bxWahl();
-  const items = [el("div", { class: "bx-takt first" }, el("span", {}, "1"))];
+  // Jeder Takt ist eine eigene Gruppe: so kann "Ganze Melodie" sauber an Taktstrichen umbrechen
+  const gruppen = [];
+  let items = [el("div", { class: "bx-takt first" }, el("span", {}, "1"))];
+  gruppen.push(items);
   let pos = 0, lastBar = 0;
   const taktStrich = start => {
     const bar = Math.floor(start / bs);
-    if (bar > lastBar && start > 0) { lastBar = bar; items.push(el("div", { class: "bx-takt" }, el("span", {}, String(bar + 1)))); }
+    if (bar > lastBar && start > 0) {
+      lastBar = bar;
+      items = [el("div", { class: "bx-takt" }, el("span", {}, String(bar + 1)))];
+      gruppen.push(items);
+    }
   };
   for (const n of noten) {
     // Pause bis zur Note (an Taktgrenzen aufgeteilt)
@@ -272,7 +290,8 @@ function zeichneMelodie() {
     pos = Math.max(pos, n.s + n.d);
   }
   items.push(el("div", { class: "bx-takt end" }));
-  strip.replaceChildren(el("div", { class: "bx-track" }, items));
+  strip.replaceChildren(el("div", { class: "bx-track" }, gruppen.map(g => el("div", { class: "bx-gruppe" }, g))));
+  if (bxGanz()) requestAnimationFrame(einpassen);
 }
 
 function notenKarte(n, U, MIN, wahl) {
@@ -300,25 +319,85 @@ function notenKarte(n, U, MIN, wahl) {
       : hinweis ? el("div", { class: "bx-hint" }, n.p < BX_TIEF ? "8va ↑" : "8vb ↓") : null);
 }
 
-/* Autoscroll nach rechts */
+/* Grösse der Noten und "Ganze Melodie" (Zeilen statt einer langen Reihe) */
+function setzeZoom(z) {
+  z = Math.round(Math.min(200, Math.max(30, z)));
+  localStorage.setItem(BX_ZOOM_KEY, z);
+  if (!bx.ui) return;
+  bx.ui.zoom.value = z;
+  bx.ui.zoomVal.textContent = z + "%";
+  bx.ui.panel.style.setProperty("--bx-zoom", z / 100);
+}
+function setzeGanz(an) {
+  stopScroll();
+  localStorage.setItem(BX_GANZ_KEY, an ? "1" : "0");
+  if (!bx.ui) return;
+  bx.ui.ganzBtn.classList.toggle("on", an);
+  bx.ui.panel.classList.toggle("bx-ganzmodus", an);
+  bx.ui.strip.scrollLeft = bx.ui.strip.scrollTop = 0;
+  if (an) einpassen(); else setzeZoom(100);
+}
+// Grösse so wählen, dass die ganze Melodie in den sichtbaren Bereich passt
+function einpassen() {
+  const strip = bx.ui && bx.ui.strip, track = strip && strip.querySelector(".bx-track");
+  if (!track || !bxGanz()) return;
+  const unten = bx.ui.panel.classList.contains("bx-fs") ? window.innerHeight - 16 : window.innerHeight - 12;
+  const platz = Math.max(160, unten - strip.getBoundingClientRect().top - 24);
+  let z = 150;
+  setzeZoom(z);
+  while (z > 30 && track.getBoundingClientRect().height > platz) { z -= 5; setzeZoom(z); }
+}
+window.addEventListener("resize", () => { if (bxGanz() && bx.ui && document.body.contains(bx.ui.strip)) einpassen(); });
+
+/* Autoscroll: nach rechts, bei "Ganze Melodie" nach unten.
+ * Steht die Melodie ganz am Anfang, zählt es zuerst 3 Sekunden herunter (Zeit zum Greifen). */
 function startScroll() {
   const strip = bx.ui && bx.ui.strip;
   if (!strip || !bx.melodie) return toast("Zuerst eine Melodie wählen.");
-  if (strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1) strip.scrollLeft = 0;
-  let last = performance.now(), x = strip.scrollLeft;
-  bx.scroll = { raf: 0 };
+  const senk = bxGanz();
+  const max = () => senk ? strip.scrollHeight - strip.clientHeight : strip.scrollWidth - strip.clientWidth;
+  const lese = () => senk ? strip.scrollTop : strip.scrollLeft;
+  const setze = v => { if (senk) strip.scrollTop = v; else strip.scrollLeft = v; };
+  if (senk && max() <= 1) return toast("Die ganze Melodie ist schon sichtbar.");
+  if (lese() >= max() - 1) setze(0);
+  bx.scroll = { raf: 0, timer: 0, countdown: null };
   bx.ui.playBtn.textContent = "■ Stopp";
-  const step = t => {
-    if (!bx.scroll || !document.body.contains(strip)) return stopScroll();
-    x += bxSpeed() * (t - last) / 1000; last = t;
-    strip.scrollLeft = x;
-    if (x >= strip.scrollWidth - strip.clientWidth) return stopScroll();
+  const los = () => {
+    if (!bx.scroll) return;
+    let last = performance.now(), x = lese();
+    const step = t => {
+      if (!bx.scroll || !document.body.contains(strip)) return stopScroll();
+      x += bxSpeed() * (t - last) / 1000; last = t;
+      setze(x);
+      if (x >= max()) return stopScroll();
+      bx.scroll.raf = requestAnimationFrame(step);
+    };
     bx.scroll.raf = requestAnimationFrame(step);
   };
-  bx.scroll.raf = requestAnimationFrame(step);
+  if (lese() > 1) return los();
+  // Countdown 3 – 2 – 1
+  let n = 3;
+  const zahl = el("div", { class: "bx-countdown-zahl" }, n);
+  const cd = el("div", { class: "bx-countdown", title: "Klicken zum Abbrechen", onclick: stopScroll }, zahl, el("div", { class: "bx-countdown-txt" }, "Sax greifen …"));
+  bx.ui.panel.append(cd);
+  bx.scroll.countdown = cd;
+  const tick = () => {
+    if (!bx.scroll) return;
+    n--;
+    if (n <= 0) { cd.remove(); bx.scroll.countdown = null; return los(); }
+    zahl.textContent = n;
+    zahl.classList.remove("puls"); void zahl.offsetWidth; zahl.classList.add("puls");
+    bx.scroll.timer = setTimeout(tick, 1000);
+  };
+  zahl.classList.add("puls");
+  bx.scroll.timer = setTimeout(tick, 1000);
 }
 function stopScroll() {
-  if (bx.scroll) cancelAnimationFrame(bx.scroll.raf);
+  if (bx.scroll) {
+    cancelAnimationFrame(bx.scroll.raf);
+    clearTimeout(bx.scroll.timer);
+    if (bx.scroll.countdown) bx.scroll.countdown.remove();
+  }
   bx.scroll = null;
   if (bx.ui) bx.ui.playBtn.textContent = "▶ Autoscroll";
 }
@@ -331,6 +410,7 @@ function melodieVollbild() {
   const setze = on => {
     panel.classList.toggle("bx-fs", on);
     bx.ui.fsBtn.textContent = on ? "✕ Vollbild beenden" : "⛶ Vollbild";
+    setTimeout(einpassen, 150);
   };
   if (!an) {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
