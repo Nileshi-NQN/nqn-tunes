@@ -578,7 +578,7 @@
           });
         }
         return el("tr", { class: (r.vorlage ? "vorlage" : "") + (mm.id && mm.id === r.id ? " aktiv" : ""), ondblclick: oeffnen, title: "Doppelklick zum Öffnen" },
-          el("td", { class: "name" }, r.titel, r.vorlage ? el("span", { class: "mm-tag" }, "Vorlage") : null),
+          el("td", { class: "name" }, r.titel, r.vorlage ? el("span", { class: "mm-tag" }, { pop: "Pop & EDM", tonleiter: "Tonleiter", lied: "Lied" }[r.gruppe] || "Vorlage") : null),
           el("td", {}, r.ton), el("td", {}, r.takte || "?"), el("td", {}, r.taktart), el("td", {}, r.tempo),
           el("td", {}, r.anz),
           el("td", {}, r.geaendert_am ? new Date(r.geaendert_am).toLocaleDateString("de-CH") : "–"),
@@ -601,8 +601,12 @@
   }
   const q = p => [p, 4], h = p => [p, 8], w = p => [p, 16], e = p => [p, 2];
   const { C4, D4, E4, F4, G4, A4, B4, H4, C5, D5 } = T;
-  const VORLAGEN = [
-    { titel: "C-Dur-Tonleiter", tempo: 90, folge: [C4, D4, E4, F4, G4, A4, H4, C5, H4, A4, G4, F4, E4, D4].map(q).concat([h(C4)]) },
+  const wdh = (n, arr) => Array.from({ length: n }, () => arr).flat();
+  // Tonhöhen für die Pop-Riffs (MIDI)
+  const M = { C4: 60, Db4: 61, D4: 62, Eb4: 63, E4: 64, F4: 65, Fs4: 66, G4: 67, Ab4: 68, A4: 69, Bb4: 70, B4: 71,
+    C5: 72, Db5: 73, D5: 74, Eb5: 75, E5: 76, F5: 77, Fs5: 78, G5: 79, Ab5: 80, A5: 81, B5: 83 };
+
+  const LIEDER = [
     { titel: "Alle meine Entchen", tempo: 100, folge: [q(C4), q(D4), q(E4), q(F4), h(G4), h(G4), q(A4), q(A4), q(A4), q(A4), w(G4),
       q(A4), q(A4), q(A4), q(A4), w(G4), q(F4), q(F4), q(F4), q(F4), h(E4), h(E4), q(D4), q(D4), q(D4), q(D4), w(C4)] },
     { titel: "Hänschen klein", tempo: 110, folge: [q(G4), q(E4), h(E4), q(F4), q(D4), h(D4), q(C4), q(D4), q(E4), q(F4), q(G4), q(G4), h(G4),
@@ -613,10 +617,67 @@
       e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), e(C5), e(D5), e(C5), e(B4), q(A4), q(F4), q(F4), q(C4), h(F4), q(F4), q(C4), h(F4)] },
     { titel: "Ode an die Freude", tempo: 100, folge: [q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [E4, 6], e(D4), h(D4),
       q(E4), q(E4), q(F4), q(G4), q(G4), q(F4), q(E4), q(D4), q(C4), q(C4), q(D4), q(E4), [D4, 6], e(C4), h(C4)] },
-  ].map((v, i) => {
+  ].map(v => ({ ...v, gruppe: "lied" }));
+
+  // Pop/EDM: nur der kurze bekannte Riff, nach Gehör, in den Tonumfang C4–C6 gesetzt
+  const { Db4, Eb4, Fs4, Ab4, Bb4, Db5, Eb5, E5, F5, Fs5, G5, Ab5, A5, B5 } = M;
+  const POP = [
+    { titel: "Axel F (Harold Faltermeyer)", tempo: 118, folge: [
+      [F4, 4], [Ab4, 3], [F4, 2], [F4, 1], [Bb4, 2], [F4, 2], [Eb4, 2],
+      [F4, 4], [C5, 3], [F4, 2], [F4, 1], [Db5, 2], [C5, 2], [Ab4, 2],
+      [F4, 2], [C5, 2], [F5, 2], [F4, 1], [Eb4, 2], [Eb4, 1], [C4, 2], [G4, 2], [0, 2], [F4, 8]] },
+    { titel: "Take On Me (a-ha)", tempo: 160, folge: [
+      e(Fs5), e(Fs5), e(D5), e(H4), e(0), e(H4), e(0), e(E5),
+      e(0), e(E5), e(0), e(E5), e(Ab5), e(Ab5), e(A5), e(B5),
+      e(A5), e(A5), e(A5), e(E5), e(0), e(D5), e(0), e(Fs5),
+      e(0), e(Fs5), e(0), e(Fs5), e(E5), e(E5), e(Fs5), e(E5)] },
+    { titel: "Sandstorm (Darude)", tempo: 136, folge: wdh(2, [
+      ...wdh(4, [[H4, 1]]), e(H4), ...wdh(4, [[H4, 1]]), e(H4), [H4, 1], [H4, 1], e(H4),
+      ...wdh(4, [[E5, 1]]), e(E5), ...wdh(4, [[E5, 1]]), e(E5), [D5, 1], [D5, 1], e(D5)]) },
+    { titel: "Popcorn (Hot Butter)", tempo: 130, folge: [
+      e(E5), e(D5), e(E5), e(H4), e(G4), e(H4), q(E4),
+      e(E5), e(D5), e(E5), e(H4), e(G4), e(H4), q(E4),
+      e(E5), e(Fs5), e(G5), e(Fs5), e(G5), e(E5), e(Fs5), e(E5),
+      e(Fs5), e(D5), e(E5), e(D5), e(E5), e(C5), q(E5)] },
+    { titel: "Clocks (Coldplay)", tempo: 130, folge: [
+      ...wdh(2, [e(Eb5), e(Bb4), e(G4), e(Eb5), e(Bb4), e(G4), e(Eb5), e(Bb4)]),
+      ...wdh(2, [e(Db5), e(Bb4), e(F4), e(Db5), e(Bb4), e(F4), e(Db5), e(Bb4)]),
+      ...wdh(2, [e(C5), e(Ab4), e(F4), e(C5), e(Ab4), e(F4), e(C5), e(Ab4)])] },
+    { titel: "Shape of You (Ed Sheeran)", tempo: 96, folge: wdh(2, [
+      [Db5, 3], [E5, 3], [Db5, 2], [Db5, 3], [E5, 3], [Db5, 2],
+      [Db5, 3], [E5, 3], [Db5, 2], [Eb5, 3], [Db5, 3], [H4, 2]]) },
+    { titel: "Never Gonna Give You Up (Rick Astley)", tempo: 113, folge: [
+      [G4, 1], [A4, 1], [C5, 1], [A4, 1], [E5, 3], [E5, 3], [D5, 6],
+      [G4, 1], [A4, 1], [C5, 1], [A4, 1], [D5, 3], [D5, 3], [C5, 3], [H4, 1], [A4, 2],
+      [G4, 1], [A4, 1], [C5, 1], [A4, 1], [C5, 4], [D5, 2], [H4, 3], [A4, 1], [G4, 2],
+      [G4, 4], [D5, 4], [C5, 8]] },
+    { titel: "Seven Nation Army (The White Stripes)", tempo: 124, folge: wdh(2, [
+      [A4, 6], [A4, 2], [C5, 3], [A4, 3], [G4, 2], [F4, 8], [E4, 8]]) },
+    { titel: "Sweet Child O' Mine (Guns N' Roses)", tempo: 125, folge: [
+      ...wdh(2, [e(D4), e(D5), e(A4), e(G4), e(G5), e(A4), e(Fs5), e(A4)]),
+      ...wdh(2, [e(E4), e(D5), e(A4), e(G4), e(G5), e(A4), e(Fs5), e(A4)]),
+      ...wdh(2, [e(G4), e(D5), e(A4), e(G4), e(G5), e(A4), e(Fs5), e(A4)]),
+      ...wdh(2, [e(D4), e(D5), e(A4), e(G4), e(G5), e(A4), e(Fs5), e(A4)])] },
+    { titel: "Smoke on the Water (Deep Purple)", tempo: 112, folge: [
+      q(G4), q(Bb4), h(C5), e(0), q(G4), e(Bb4), e(Db5), [C5, 6],
+      q(G4), q(Bb4), [C5, 6], e(Bb4), [G4, 12], q(0)] },
+  ].map(v => ({ ...v, gruppe: "pop" }));
+
+  // Alle 12 Dur-Tonleitern, eine Oktave hoch und wieder runter (Grundton zwischen C4 und B4)
+  const DUR_NAMEN = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const SCHRITTE = [0, 2, 4, 5, 7, 9, 11, 12];
+  const TONLEITERN = DUR_NAMEN.map((name, i) => {
+    const hoch = SCHRITTE.map(x => 60 + i + x);
+    const runter = hoch.slice(0, -1).reverse();
+    return { titel: `Tonleiter ${name}-Dur`, tempo: 90, gruppe: "tonleiter",
+      folge: hoch.map(q).concat(runter.slice(0, -1).map(q), [h(runter[runter.length - 1])]) };
+  });
+
+  const slug = t => t.toLowerCase().replace(/[äöü]/g, c => ({ ä: "ae", ö: "oe", ü: "ue" }[c])).replace(/[^a-z0-9#]+/g, "-").replace(/#/g, "is").replace(/^-|-$/g, "");
+  const VORLAGEN = [...LIEDER, ...POP, ...TONLEITERN].map(v => {
     const noten = folge(v.folge);
     const end = noten.reduce((a, n) => Math.max(a, n.s + n.d), 0);
-    return { id: "vorlage-" + i, vorlage: true, titel: v.titel, taktart: "4/4", tempo: v.tempo, takte: Math.ceil(end / 16), noten };
+    return { id: "vorlage-" + slug(v.titel), vorlage: true, gruppe: v.gruppe, titel: v.titel, taktart: "4/4", tempo: v.tempo, takte: Math.ceil(end / 16), noten };
   });
 
   /* Für die Instrumenten-Tabs: Melodien auflisten und laden */

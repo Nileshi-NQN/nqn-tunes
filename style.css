@@ -851,3 +851,4 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 .bx-ganzmodus .bx-track { flex: 1 1 auto; min-width: 0; }
 .bx-ganzmodus .bx-strip { max-height: calc(100vh - 150px); }
 .bx-panel.bx-fs.bx-ganzmodus .bx-strip { max-height: none; min-height: 0; }
+.bx-name.lang { font-size: 13px; }
