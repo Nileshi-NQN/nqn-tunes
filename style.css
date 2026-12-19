@@ -852,3 +852,25 @@ pre.code { font-family: Consolas, "Courier New", monospace; font-size: 16px; fon
 .bx-ganzmodus .bx-strip { max-height: calc(100vh - 150px); }
 .bx-panel.bx-fs.bx-ganzmodus .bx-strip { max-height: none; min-height: 0; }
 .bx-name.lang { font-size: 13px; }
+
+/* Bambusax: Oktave pro Note wählen (Note antippen) */
+.bx-note.waehlbar { cursor: pointer; }
+.bx-note.waehlbar:hover .bx-griff { box-shadow: 0 0 0 2px rgba(240, 138, 60, .45); }
+.bx-note.aktiv .bx-griff { box-shadow: 0 0 0 3px var(--red); }
+.bx-okt-pop { position: absolute; z-index: 6; background: #1f1f1f; border: 1px solid #444; border-radius: 12px; padding: 10px 12px 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 10px; max-width: calc(100% - 16px); }
+.bx-okt-titel { font-size: 14px; color: var(--muted); }
+.bx-okt-titel b { color: var(--text); }
+.bx-okt-liste { display: flex; gap: 10px; }
+.bx-okt-var { display: flex; flex-direction: column; align-items: center; gap: 6px; background: #2a2a2a; color: var(--text);
+  border: 2px solid transparent; border-radius: 10px; padding: 6px 8px 8px; cursor: pointer; font: inherit; }
+.bx-okt-var:hover { border-color: #666; }
+.bx-okt-var.on { border-color: var(--red); background: #33281f; }
+.bx-okt-var .bx-griff { width: 40px; }
+.bx-okt-name { font-weight: 700; font-size: 16px; }
+.bx-okt-info { font-size: 12px; color: var(--orange); min-height: 14px; }
+.bx-okt-var.on .bx-okt-info::after { content: " ✓"; color: var(--red); }
+.bx-okt-modus { display: flex; gap: 6px; }
+.bx-okt-modus .mm-toggle { font-size: 13px; padding: 6px 10px; }
+.bx-okt-liste { justify-content: center; }
+.bx-okt-modus .mm-toggle.on, .bx-ganz.on { background: var(--red); color: var(--dark-text); border-color: var(--red); }

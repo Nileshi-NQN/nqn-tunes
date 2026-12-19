@@ -179,6 +179,40 @@ function bxWahlSetzen(midi, idx) {
   try { window.nqnDb.auth.updateUser({ data: { bambusax_griffe: w } }).catch(() => {}); } catch (e) { /* offline */ }
 }
 
+/* Oktav-Wahl pro Note: Klick auf eine Note zeigt dieselbe Note in den anderen spielbaren Oktaven.
+ * Gespeichert je Melodie und Note ("Start:Tonhöhe" -> gespielte Tonhöhe), wie die Griffwahl. */
+const BX_OKT_KEY = "nqn-bx-oktaven";
+function bxOktaven() {
+  const meta = window.nqnUser && window.nqnUser.user_metadata && window.nqnUser.user_metadata.bambusax_oktaven;
+  if (meta) return { ...meta };
+  try { return JSON.parse(localStorage.getItem(BX_OKT_KEY) || "{}"); } catch (e) { return {}; }
+}
+function bxOktavenSetzen(melId, aenderungen) {
+  const alle = bxOktaven(), w = { ...(alle[melId] || {}) };
+  for (const [k, v] of Object.entries(aenderungen)) { if (v === null) delete w[k]; else w[k] = v; }
+  if (Object.keys(w).length) alle[melId] = w; else delete alle[melId];
+  try { localStorage.setItem(BX_OKT_KEY, JSON.stringify(alle)); } catch (e) { /* voll */ }
+  if (window.nqnUser) window.nqnUser.user_metadata = { ...(window.nqnUser.user_metadata || {}), bambusax_oktaven: alle };
+  try { window.nqnDb.auth.updateUser({ data: { bambusax_oktaven: alle } }).catch(() => {}); } catch (e) { /* offline */ }
+}
+const bxNotenKey = n => n.s + ":" + n.p;
+// Alle spielbaren Oktaven (C4–C6) derselben Note
+function bxVarianten(p) {
+  const v = [];
+  for (let q = BX_TIEF + ((p - BX_TIEF) % 12 + 12) % 12; q <= BX_HOCH; q += 12) v.push(q);
+  return v;
+}
+// Standard: nächste spielbare Oktave
+function bxStandard(p) {
+  while (p < BX_TIEF) p += 12;
+  while (p > BX_HOCH) p -= 12;
+  return p;
+}
+function bxOktHinweis(geschrieben, gespielt) {
+  const d = Math.round((gespielt - geschrieben) / 12);
+  return d === 1 ? "8va ↑" : d === -1 ? "8vb ↓" : d === 2 ? "15ma ↑" : d === -2 ? "15mb ↓" : d > 0 ? d + " Okt. ↑" : d < 0 ? -d + " Okt. ↓" : "";
+}
+
 function griffSVG(griff) {
   const W = BX.cw, H = BX.lochY[8] + BX.r + 10, cx = W / 2;
   const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "bx-griff" });
@@ -226,6 +260,7 @@ function melodiePanel() {
       fsBtn),
     strip);
   bx.ui = { sel, strip, playBtn, panel, fsBtn, zoom, zoomVal, ganzBtn };
+  strip.addEventListener("scroll", () => { schliesseOktWahl(); }, { passive: true });
   panel.classList.toggle("bx-ganzmodus", bxGanz());
   panel.style.setProperty("--bx-zoom", bxZoom() / 100);
 
@@ -255,6 +290,7 @@ function melodiePanel() {
 
 async function waehle(id) {
   stopScroll();
+  schliesseOktWahl();
   localStorage.setItem(BX_MEL_KEY, id);
   const strip = bx.ui.strip;
   if (!id) { bx.melodie = null; strip.replaceChildren(el("div", { class: "muted bx-leer" }, "Wähle oben eine Melodie aus dem Melody Maker.")); return; }
@@ -267,10 +303,11 @@ async function waehle(id) {
 function zeichneMelodie() {
   const m = bx.melodie, strip = bx.ui.strip;
   if (!m) return;
+  schliesseOktWahl();
   const bs = window.nqnMelodien.taktLaenge(m.taktart);
   const noten = [...(m.noten || [])].sort((a, b) => a.s - b.s || b.p - a.p);
   if (!noten.length) { strip.replaceChildren(el("div", { class: "muted bx-leer" }, "Diese Melodie ist leer.")); return; }
-  const U = 22, MIN = 64, wahl = bxWahl();
+  const U = 22, MIN = 64, wahl = bxWahl(), okt = bxOktaven()[m.id] || {};
   // Jeder Takt ist eine eigene Gruppe: so kann "Ganze Melodie" sauber an Taktstrichen umbrechen
   const gruppen = [];
   let items = [el("div", { class: "bx-takt first" }, el("span", {}, "1"))];
@@ -293,37 +330,104 @@ function zeichneMelodie() {
       pos = bis;
     }
     taktStrich(n.s);
-    items.push(notenKarte(n, U, MIN, wahl));
+    items.push(notenKarte(n, U, MIN, wahl, okt[bxNotenKey(n)]));
     pos = Math.max(pos, n.s + n.d);
   }
   items.push(el("div", { class: "bx-takt end" }));
+  // Scroll-Position behalten (z.B. nach einer Oktav-Wahl)
+  const sl = strip.scrollLeft, st = strip.scrollTop;
   strip.replaceChildren(el("div", { class: "bx-track" }, gruppen.map(g => el("div", { class: "bx-gruppe" }, g))));
+  strip.scrollLeft = sl; strip.scrollTop = st;
   if (bxGanz()) requestAnimationFrame(einpassen);
 }
 
-function notenKarte(n, U, MIN, wahl) {
-  // Ausserhalb des Tonumfangs (C4–C6): gleichen Ton in einer spielbaren Oktave zeigen
-  let p = n.p, hinweis = "";
-  while (p < BX_TIEF) { p += 12; hinweis = "Oktave höher gespielt"; }
-  while (p > BX_HOCH) { p -= 12; hinweis = "Oktave tiefer gespielt"; }
+function notenKarte(n, U, MIN, wahl, gewaehlt) {
+  // Gespielte Oktave: eigene Wahl, sonst die nächste spielbare (C4–C6)
+  const varianten = bxVarianten(n.p);
+  const p = varianten.includes(gewaehlt) ? gewaehlt : bxStandard(n.p);
+  const hinweis = bxOktHinweis(n.p, p);
   const griffe = bxGriffe(p);
   let idx = Math.min(+(wahl[p] || 0), griffe.length - 1);
   const name = bxNamen[n.p % 12], okt = Math.floor(n.p / 12) - 1;
   const bild = el("div", { class: "bx-bild" }, griffSVG(griffe[idx]));
   const zaehler = el("span", { class: "bx-z" }, `${idx + 1}/${griffe.length}`);
-  const wechsel = d => {
+  const wechsel = (e, d) => {
+    e.stopPropagation();
     idx = (idx + d + griffe.length) % griffe.length;
     bxWahlSetzen(p, idx);
     zeichneMelodie(); // alle gleichen Töne mitziehen
   };
-  return el("div", { class: "bx-note" + (hinweis ? " okt" : ""), style: `width:${Math.max(MIN, n.d * U)}px`, title: hinweis || undefined },
+  const karte = el("div", {
+    class: "bx-note" + (hinweis ? " okt" : "") + (varianten.length > 1 ? " waehlbar" : ""),
+    style: `width:${Math.max(MIN, n.d * U)}px`,
+    title: varianten.length > 1 ? "Antippen: andere Oktave wählen" : undefined,
+    onclick: () => { if (varianten.length > 1) zeigeOktWahl(karte, n, p, varianten); } },
     el("div", { class: "bx-name" + (name.includes("/") ? " lang" : "") }, name, el("small", {}, okt)),
     bild,
     griffe.length > 1
       ? el("div", { class: "bx-alt" },
-          el("button", { class: "bx-pfeil", title: "Anderer Griff", onclick: () => wechsel(-1) }, "‹"), zaehler,
-          el("button", { class: "bx-pfeil", title: "Anderer Griff", onclick: () => wechsel(1) }, "›"))
-      : hinweis ? el("div", { class: "bx-hint" }, n.p < BX_TIEF ? "8va ↑" : "8vb ↓") : null);
+          el("button", { class: "bx-pfeil", title: "Anderer Griff", onclick: e => wechsel(e, -1) }, "‹"), zaehler,
+          el("button", { class: "bx-pfeil", title: "Anderer Griff", onclick: e => wechsel(e, 1) }, "›"))
+      : hinweis ? el("div", { class: "bx-hint" }, hinweis) : null);
+  return karte;
+}
+
+/* Auswahl-Fenster: dieselbe Note in allen spielbaren Oktaven */
+function schliesseOktWahl() {
+  if (bx.oktWahl) { bx.oktWahl.zu(); bx.oktWahl = null; }
+}
+function zeigeOktWahl(karte, n, gespielt, varianten) {
+  const offen = bx.oktWahl && bx.oktWahl.karte === karte;
+  schliesseOktWahl();
+  if (offen) return; // zweites Antippen schliesst wieder
+  stopScroll();
+  const panel = bx.ui.panel, m = bx.melodie, wahl = bxWahl();
+  const nameVon = q => bxNamen[q % 12] + (Math.floor(q / 12) - 1);
+  const setze = (q, alle) => {
+    const ziel = alle ? m.noten.filter(x => x.p === n.p) : [n];
+    const aend = {};
+    // Standard-Oktave nicht speichern, nur Abweichungen
+    for (const x of ziel) aend[bxNotenKey(x)] = q === bxStandard(x.p) ? null : q;
+    bxOktavenSetzen(m.id, aend);
+    zeichneMelodie();
+  };
+  const gleiche = m.noten.filter(x => x.p === n.p).length;
+  let fuerAlle = false;
+  const nurDiese = el("button", { class: "mm-toggle on", onclick: () => modus(false) }, "Nur diese Note");
+  const alleBtn = el("button", { class: "mm-toggle", onclick: () => modus(true) }, `Alle ${gleiche}× ${nameVon(n.p)}`);
+  const modus = alle => { fuerAlle = alle; nurDiese.classList.toggle("on", !alle); alleBtn.classList.toggle("on", alle); };
+  const box = el("div", { class: "bx-okt-pop", onclick: e => e.stopPropagation() },
+    el("div", { class: "bx-okt-titel" }, "Welche Oktave für ", el("b", {}, nameVon(n.p)), "?"),
+    gleiche > 1 ? el("div", { class: "bx-okt-modus" }, nurDiese, alleBtn) : null,
+    el("div", { class: "bx-okt-liste" }, varianten.map(q => {
+      const griffe = bxGriffe(q), g = griffe[Math.min(+(wahl[q] || 0), griffe.length - 1)];
+      return el("button", { class: "bx-okt-var" + (q === gespielt ? " on" : ""), title: "So spielen",
+        onclick: () => setze(q, fuerAlle) },
+        el("div", { class: "bx-okt-name" }, nameVon(q)),
+        griffSVG(g),
+        el("div", { class: "bx-okt-info" }, q === n.p ? "Notenblatt" : bxOktHinweis(n.p, q)));
+    })));
+  panel.append(box);
+  // Neben der angetippten Note platzieren (rechts, sonst links), im Panel bleiben
+  const pr = panel.getBoundingClientRect(), kr = karte.getBoundingClientRect(), br = box.getBoundingClientRect();
+  let x = kr.right - pr.left + 8;
+  if (x + br.width > pr.width - 8) x = kr.left - pr.left - br.width - 8;
+  x = Math.max(8, Math.min(x, pr.width - br.width - 8));
+  let y = kr.top - pr.top - 34;
+  y = Math.max(4, Math.min(y, pr.height - br.height - 4));
+  box.style.left = x + "px";
+  box.style.top = y + "px";
+  karte.classList.add("aktiv");
+  const draussen = e => { if (!box.contains(e.target) && !karte.contains(e.target)) schliesseOktWahl(); };
+  const esc = e => { if (e.key === "Escape") schliesseOktWahl(); };
+  setTimeout(() => document.addEventListener("pointerdown", draussen), 0);
+  document.addEventListener("keydown", esc);
+  bx.oktWahl = { karte, zu: () => {
+    document.removeEventListener("pointerdown", draussen);
+    document.removeEventListener("keydown", esc);
+    karte.classList.remove("aktiv");
+    box.remove();
+  } };
 }
 
 /* Grösse der Noten und "Ganze Melodie" (Zeilen statt einer langen Reihe) */
@@ -504,6 +608,7 @@ function spielanleitung() {
 
 function renderBambusax() {
   stopScroll();
+  schliesseOktWahl();
   main().replaceChildren(el("div", { class: "wrap wrap-wide" },
     el("div", { class: "bx-oben" },
       el("h1", {}, "Bambusax"),
